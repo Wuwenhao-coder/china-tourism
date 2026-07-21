@@ -22,7 +22,7 @@ it('defaults 22 seats to 20 and accepts a lower custom sellable limit', async ()
   expect(screen.getByLabelText('车型核载人数')).toHaveValue('22');
   expect(screen.getByLabelText('最大可售人数')).toHaveValue('20');
   fireEvent.change(screen.getByLabelText('最大可售人数'), { target: { value: '16' } });
-  expect(await screen.findByText('计算范围：1–16人')).toBeVisible();
+  expect(await screen.findByText('计算范围：1～16人')).toBeVisible();
   expect(screen.getByLabelText('定价基准人数')).toHaveValue('10');
 });
 
@@ -96,7 +96,7 @@ it('keeps invalid capacity and limit text local and converges benchmark after a 
   fireEvent.change(capacity, { target: { value: '' } });
   expect(capacity).toHaveValue('');
   expect(screen.getByText('核载人数必须是大于2的整数')).toBeVisible();
-  expect(screen.getByText('计算范围：1–20人')).toBeVisible();
+  expect(screen.getByText('计算范围：1～20人')).toBeVisible();
 
   fireEvent.change(capacity, { target: { value: '22.5' } });
   expect(screen.getByText('核载人数必须是大于2的整数')).toBeVisible();
@@ -106,7 +106,7 @@ it('keeps invalid capacity and limit text local and converges benchmark after a 
   fireEvent.change(limit, { target: { value: '21' } });
   expect(limit).toHaveValue('21');
   expect(screen.getByText('最大可售人数必须在1到20之间')).toBeVisible();
-  expect(screen.getByText('计算范围：1–20人')).toBeVisible();
+  expect(screen.getByText('计算范围：1～20人')).toBeVisible();
 
   fireEvent.change(limit, { target: { value: '16' } });
   expect(screen.queryByText('最大可售人数必须在1到20之间')).not.toBeInTheDocument();
@@ -154,6 +154,35 @@ it('surfaces calculation errors from loaded master data', async () => {
   };
   render(<WorkbenchPage repository={invalidRepository} />);
   expect(await screen.findByText(/核价计算暂不可用/)).toBeVisible();
+});
+
+it('connects tier, season, platform, and currency result views to the workbench', async () => {
+  const resultsRepository = {
+    ...repository,
+    listPlatforms: vi.fn(async () => [
+      { id: 'direct', name: '直销', feeRate: 0, enabled: true },
+      { id: 'klook', name: 'Klook', feeRate: 0.18, enabled: true }
+    ]),
+    listCurrencies: vi.fn(async () => [
+      { code: 'CNY', name: '人民币', symbol: '¥', cnyPerUnit: 1, enabled: true },
+      { code: 'USD', name: '美元', symbol: '$', cnyPerUnit: 7.3, enabled: true }
+    ])
+  };
+
+  render(<WorkbenchPage repository={resultsRepository} />);
+
+  expect(await screen.findByRole('heading', { name: '第3区｜逐档盈亏' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: '1～20人逐档盈亏' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: '第4区｜平台与币种报价' })).toBeVisible();
+  expect(screen.getByRole('columnheader', { name: 'USD' })).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: '三季对比' }));
+  expect(screen.getByRole('heading', { name: '超旺季' })).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: '单平台' }));
+  expect(screen.getByLabelText('选择报价平台')).toBeVisible();
+  expect(screen.getByRole('row', { name: /直销/ })).toBeVisible();
+  expect(screen.queryByRole('row', { name: /Klook/ })).not.toBeInTheDocument();
 });
 
 it('retries only failed non-cost sources and preserves every edited or added draft cost', async () => {

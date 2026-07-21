@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { masterDataRepository } from '../../db/masterDataRepository';
 import type { CostTemplateRecord, CurrencyRecord, PlatformRecord, VehicleRecord } from '../../db/database';
 import type { Season } from '../../domain/pricing/types';
+import { PlatformCurrencyTable } from '../results/PlatformCurrencyTable';
+import { SeasonComparison } from '../results/SeasonComparison';
+import { TierResultsTable } from '../results/TierResultsTable';
 import { CostEditor } from './CostEditor';
 import { createDefaultDraft, usePricingDraft, type PricingDraft } from './usePricingDraft';
 
@@ -17,6 +20,8 @@ interface WorkbenchPageProps {
   onDraftChange?(draft: PricingDraft): void;
 }
 type PricingModeKind = 'markup' | 'fixed';
+type SeasonResultView = 'single' | 'comparison';
+type PlatformResultView = 'single' | 'all';
 type LoadSource = 'vehicles' | 'costs' | 'platforms' | 'currencies';
 
 const seasons: Array<{ value: Season; label: string }> = [
@@ -26,7 +31,7 @@ const sourceLabels: Record<LoadSource, string> = { vehicles: '车型', costs: '�
 const allSources: LoadSource[] = ['vehicles', 'costs', 'platforms', 'currencies'];
 
 export function WorkbenchPage({ repository = masterDataRepository, onDraftChange }: WorkbenchPageProps) {
-  const { draft, setDraft, calculationError } = usePricingDraft(createDefaultDraft());
+  const { draft, setDraft, result, calculationError } = usePricingDraft(createDefaultDraft());
   const [vehicles, setVehicles] = useState<VehicleRecord[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
   const [capacityText, setCapacityText] = useState('22');
@@ -36,6 +41,9 @@ export function WorkbenchPage({ repository = masterDataRepository, onDraftChange
   const [selectedMode, setSelectedMode] = useState<PricingModeKind>('markup');
   const [modeTexts, setModeTexts] = useState({ markup: '20', fixed: '' });
   const [modeErrors, setModeErrors] = useState<Partial<Record<PricingModeKind, string>>>({});
+  const [seasonResultView, setSeasonResultView] = useState<SeasonResultView>('single');
+  const [platformResultView, setPlatformResultView] = useState<PlatformResultView>('all');
+  const [selectedPlatformId, setSelectedPlatformId] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadErrors, setLoadErrors] = useState<Partial<Record<LoadSource, string>>>({});
 
@@ -73,6 +81,14 @@ export function WorkbenchPage({ repository = masterDataRepository, onDraftChange
   const vehicleCost = draft.costs.find((item) => item.id === 'vehicle-cost');
   const hasVehicleOverride = Boolean(selectedVehicle && vehicleCost && seasons.some(({ value }) => vehicleCost.prices[value] !== selectedVehicle.prices[value]));
   const benchmarkOptions = useMemo(() => Array.from({ length: maxSellable }, (_, index) => index + 1), [maxSellable]);
+  const quoteRows = result?.platforms.map((platform) => ({
+    id: platform.id,
+    name: platform.name,
+    feeRate: platform.feeRate,
+    prices: { CNY: platform.cnyPrice, ...platform.currencyPrices }
+  })) ?? [];
+  const effectivePlatformId = selectedPlatformId || quoteRows[0]?.id || '';
+  const visibleQuoteRows = platformResultView === 'single' ? quoteRows.filter((row) => row.id === effectivePlatformId) : quoteRows;
 
   const selectVehicle = (id: string) => {
     setSelectedVehicleId(id);
@@ -134,7 +150,7 @@ export function WorkbenchPage({ repository = masterDataRepository, onDraftChange
         <div className="form-grid">
           <label>选择车型<select aria-label="选择车型" value={selectedVehicleId} onChange={(event) => selectVehicle(event.target.value)}><option value="">手动输入</option>{vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>)}</select></label>
           <label>车型核载人数<input aria-label="车型核载人数" inputMode="numeric" value={capacityText} onChange={(event) => updateCapacity(event.target.value)} />{capacityError && <span className="field-error" role="alert">{capacityError}</span>}</label>
-          <label>最大可售人数<input aria-label="最大可售人数" inputMode="numeric" value={maxSellableText} onChange={(event) => updateMax(event.target.value)} /><span className="field-help">计算范围：1–{maxSellable}人</span>{maxSellableError && <span className="field-error" role="alert">{maxSellableError}</span>}</label>
+          <label>最大可售人数<input aria-label="最大可售人数" inputMode="numeric" value={maxSellableText} onChange={(event) => updateMax(event.target.value)} /><span className="field-help">计算范围：1～{maxSellable}人</span>{maxSellableError && <span className="field-error" role="alert">{maxSellableError}</span>}</label>
           <label>定价基准人数<select aria-label="定价基准人数" value={draft.benchmarkPax} onChange={(event) => setDraft((current) => ({ ...current, benchmarkPax: Number(event.target.value) }))}>{benchmarkOptions.map((pax) => <option key={pax} value={pax}>{pax}人</option>)}</select></label>
         </div>
       </div>
@@ -147,6 +163,29 @@ export function WorkbenchPage({ repository = masterDataRepository, onDraftChange
         <div className="pricing-mode-grid"><label className="choice-card"><input type="radio" name="pricing-mode" checked={selectedMode === 'markup'} onChange={() => selectMode('markup')} />按成本加价</label><label className="choice-card"><input type="radio" name="pricing-mode" checked={selectedMode === 'fixed'} onChange={() => selectMode('fixed')} />固定平台前净价</label></div>
         {selectedMode === 'markup' ? <label className="single-field">成本加价率（%）<input aria-label="成本加价率（%）" inputMode="decimal" value={modeTexts.markup} onChange={(event) => updateModeText('markup', event.target.value)} /></label> : <label className="single-field">平台前净价（元/人）<input aria-label="平台前净价（元/人）" inputMode="decimal" value={modeTexts.fixed} onChange={(event) => updateModeText('fixed', event.target.value)} /></label>}
         {modeErrors[selectedMode] && <p className="field-error" role="alert">{modeErrors[selectedMode]}</p>}
+      </div>
+
+      <div className="card result-section">
+        <div className="section-heading">
+          <div><p className="eyebrow">SECTION 3</p><h2>第3区｜逐档盈亏</h2><p>查看当前季节的逐档明细，或并排比较三季的基准档与满载档。</p></div>
+          <div className="segmented" aria-label="季节结果视图">
+            <button type="button" aria-pressed={seasonResultView === 'single'} onClick={() => setSeasonResultView('single')}>当前季节</button>
+            <button type="button" aria-pressed={seasonResultView === 'comparison'} onClick={() => setSeasonResultView('comparison')}>三季对比</button>
+          </div>
+        </div>
+        {!result ? <p className="result-empty" role="status">计算有误，逐档结果暂不可用</p> : seasonResultView === 'single' ? <TierResultsTable result={result} benchmarkPax={draft.benchmarkPax} /> : <SeasonComparison input={draft} />}
+      </div>
+
+      <div className="card result-section">
+        <div className="section-heading">
+          <div><p className="eyebrow">SECTION 4</p><h2>第4区｜平台与币种报价</h2><p>同时查看启用平台与币种的含佣报价，金额统一显示两位小数。</p></div>
+          <div className="segmented" aria-label="平台报价视图">
+            <button type="button" aria-pressed={platformResultView === 'single'} onClick={() => setPlatformResultView('single')}>单平台</button>
+            <button type="button" aria-pressed={platformResultView === 'all'} onClick={() => setPlatformResultView('all')}>多平台</button>
+          </div>
+        </div>
+        {platformResultView === 'single' && quoteRows.length > 0 && <label className="single-field platform-picker">选择报价平台<select aria-label="选择报价平台" value={effectivePlatformId} onChange={(event) => setSelectedPlatformId(event.target.value)}>{quoteRows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
+        {!result ? <p className="result-empty" role="status">计算有误，平台报价暂不可用</p> : <PlatformCurrencyTable rows={visibleQuoteRows} currencies={draft.currencies.map(({ code, symbol }) => ({ code, symbol }))} />}
       </div>
     </section>
   );
