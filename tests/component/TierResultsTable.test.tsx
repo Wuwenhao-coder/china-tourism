@@ -32,6 +32,20 @@ it('shows a Chinese empty state when the current quote cannot break even', () =>
   expect(screen.getByRole('alert')).toHaveTextContent('该车型在当前卖价下无法保本');
 });
 
+it('uses the tier status to label an exact zero-profit row as break-even', () => {
+  const zeroProfitResult: PricingResult = {
+    ...result,
+    tiers: result.tiers.map((tier) => tier.pax === 2
+      ? { ...tier, netRevenue: tier.totalCost, profit: 0, status: 'breakEven' }
+      : tier)
+  };
+
+  render(<TierResultsTable result={zeroProfitResult} benchmarkPax={1} />);
+
+  expect(screen.getByRole('row', { name: /2 ¥1,400 ¥700 ¥1,400 ¥0 保本 保本点/ })).toBeVisible();
+  expect(screen.getByText('保本 ¥0 · 保本点')).toBeVisible();
+});
+
 it('compares low, peak, and super-peak results at benchmark and maximum capacity', () => {
   const input: PricingInput = {
     capacity: 5,

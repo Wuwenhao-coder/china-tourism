@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
 import type { VehicleRecord } from '../../src/renderer/db/database';
@@ -183,6 +183,40 @@ it('connects tier, season, platform, and currency result views to the workbench'
   expect(screen.getByLabelText('选择报价平台')).toBeVisible();
   expect(screen.getByRole('row', { name: /直销/ })).toBeVisible();
   expect(screen.queryByRole('row', { name: /Klook/ })).not.toBeInTheDocument();
+});
+
+it('keeps CNY equal to the platform base price when the CNY exchange rate is misconfigured', async () => {
+  const misconfiguredCnyRepository = {
+    ...repository,
+    listPlatforms: vi.fn(async () => [{ id: 'klook', name: 'Klook', feeRate: 0.18, enabled: true }]),
+    listCurrencies: vi.fn(async () => [
+      { code: 'CNY', name: '人民币', symbol: '¥', cnyPerUnit: 2, enabled: true },
+      { code: 'USD', name: '美元', symbol: '$', cnyPerUnit: 7.3, enabled: true }
+    ])
+  };
+
+  render(<WorkbenchPage repository={misconfiguredCnyRepository} />);
+  fireEvent.change(await screen.findByLabelText('选择车型'), { target: { value: 'bus-22' } });
+
+  expect(await screen.findByRole('row', { name: /Klook 18\.00% ¥263\.41 \$36\.08/ })).toBeVisible();
+  expect(screen.queryByText('¥131.71')).not.toBeInTheDocument();
+});
+
+it('always shows CNY before enabled foreign currencies when the CNY master record is disabled or missing', async () => {
+  const noActiveCnyRepository = {
+    ...repository,
+    listCurrencies: vi.fn(async () => [
+      { code: 'CNY', name: '人民币', symbol: '¥', cnyPerUnit: 1, enabled: false },
+      { code: 'USD', name: '美元', symbol: '$', cnyPerUnit: 7.3, enabled: true }
+    ])
+  };
+
+  render(<WorkbenchPage repository={noActiveCnyRepository} />);
+
+  await waitFor(() => expect(screen.queryByRole('columnheader', { name: 'JPY' })).not.toBeInTheDocument());
+  const platformTable = screen.getByRole('columnheader', { name: '平台' }).closest('table');
+  expect(platformTable).not.toBeNull();
+  expect(within(platformTable!).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['平台', '费率', 'CNY', 'USD']);
 });
 
 it('retries only failed non-cost sources and preserves every edited or added draft cost', async () => {

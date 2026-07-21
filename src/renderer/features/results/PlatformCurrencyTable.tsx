@@ -26,12 +26,15 @@ interface PlatformCurrencyTableProps {
 }
 
 export function PlatformCurrencyTable({ rows, codes, currencies }: PlatformCurrencyTableProps) {
-  const enabledCurrencies = currencies ?? (codes === undefined
+  const configuredCurrencies = currencies ?? (codes === undefined
     ? defaultCurrencies
     : codes.map((code) => ({ code, symbol: defaultCurrencies.find((currency) => currency.code === code)?.symbol ?? code })));
+  const enabledCurrencies = [
+    { code: 'CNY', symbol: '¥' },
+    ...configuredCurrencies.filter(({ code }) => code !== 'CNY')
+  ];
 
   if (rows.length === 0) return <p className="result-empty" role="status">暂无启用的平台</p>;
-  if (enabledCurrencies.length === 0) return <p className="result-empty" role="status">暂无启用的币种</p>;
 
   return (
     <div className="table-scroll">

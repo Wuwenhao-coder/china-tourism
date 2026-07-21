@@ -85,7 +85,7 @@ export function WorkbenchPage({ repository = masterDataRepository, onDraftChange
     id: platform.id,
     name: platform.name,
     feeRate: platform.feeRate,
-    prices: { CNY: platform.cnyPrice, ...platform.currencyPrices }
+    prices: { ...platform.currencyPrices, CNY: platform.cnyPrice }
   })) ?? [];
   const effectivePlatformId = selectedPlatformId || quoteRows[0]?.id || '';
   const visibleQuoteRows = platformResultView === 'single' ? quoteRows.filter((row) => row.id === effectivePlatformId) : quoteRows;
@@ -185,7 +185,7 @@ export function WorkbenchPage({ repository = masterDataRepository, onDraftChange
           </div>
         </div>
         {platformResultView === 'single' && quoteRows.length > 0 && <label className="single-field platform-picker">选择报价平台<select aria-label="选择报价平台" value={effectivePlatformId} onChange={(event) => setSelectedPlatformId(event.target.value)}>{quoteRows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
-        {!result ? <p className="result-empty" role="status">计算有误，平台报价暂不可用</p> : <PlatformCurrencyTable rows={visibleQuoteRows} currencies={draft.currencies.map(({ code, symbol }) => ({ code, symbol }))} />}
+        {!result ? <p className="result-empty" role="status">计算有误，平台报价暂不可用</p> : <PlatformCurrencyTable rows={visibleQuoteRows} currencies={draft.currencies.filter(({ code }) => code !== 'CNY').map(({ code, symbol }) => ({ code, symbol }))} />}
       </div>
     </section>
   );

@@ -6,6 +6,9 @@ interface TierResultsTableProps {
   benchmarkPax: number;
 }
 
+const statusLabels = { loss: '亏损', breakEven: '保本', profit: '盈利' } as const;
+const trendStatusLabels = { loss: '亏', breakEven: '保本', profit: '盈' } as const;
+
 export function TierResultsTable({ result, benchmarkPax }: TierResultsTableProps) {
   const breakEvenLabel = result.breakEvenPax === null ? '无保本点' : `保本点为${result.breakEvenPax}人`;
 
@@ -35,13 +38,13 @@ export function TierResultsTable({ result, benchmarkPax }: TierResultsTableProps
                 const isBreakEven = row.pax === result.breakEvenPax;
                 const isBenchmark = row.pax === benchmarkPax;
                 return (
-                  <tr key={row.pax} className={[row.profit < 0 ? 'loss' : 'profit', isBreakEven ? 'break-even' : '', isBenchmark ? 'benchmark' : '', row.pax === result.maxSellable ? 'full-capacity' : ''].join(' ')}>
+                  <tr key={row.pax} className={[row.status === 'breakEven' ? 'break-even-status' : row.status, isBreakEven ? 'break-even' : '', isBenchmark ? 'benchmark' : '', row.pax === result.maxSellable ? 'full-capacity' : ''].join(' ')}>
                     <td>{row.pax}</td>
                     <td>{formatTierCny(row.totalCost)}</td>
                     <td>{formatTierCny(row.unitCost)}</td>
                     <td>{formatTierCny(row.netRevenue)}</td>
                     <td>{formatTierCny(row.profit)}</td>
-                    <td><span className={`profit-state ${row.profit < 0 ? 'is-loss' : 'is-profit'}`}>{row.profit < 0 ? '亏损' : '盈利'}</span></td>
+                    <td><span className={`profit-state is-${row.status === 'breakEven' ? 'break-even' : row.status}`}>{statusLabels[row.status]}</span></td>
                     <td><span className="row-markers">{isBenchmark && <span>基准档</span>}{isBreakEven && <span>保本点</span>}{row.pax === result.maxSellable && <span>满载档</span>}</span></td>
                   </tr>
                 );
@@ -61,10 +64,10 @@ function ProfitTrend({ result, benchmarkPax, label }: { result: PricingResult; b
       {result.tiers.map((tier) => (
         <div className="profit-trend-item" key={tier.pax}>
           <span className="trend-pax">{tier.pax}人</span>
-          <span className={`trend-track ${tier.profit < 0 ? 'is-loss' : 'is-profit'}`}>
+          <span className={`trend-track is-${tier.status === 'breakEven' ? 'break-even' : tier.status}`}>
             <span className="trend-bar" style={{ width: `${Math.max(4, Math.abs(tier.profit) / maxMagnitude * 100)}%` }} />
           </span>
-          <span className="trend-value">{tier.profit < 0 ? '亏' : '盈'} {formatTierCny(Math.abs(tier.profit))}{tier.pax === result.breakEvenPax ? ' · 保本点' : ''}{tier.pax === benchmarkPax ? ' · 基准档' : ''}</span>
+          <span className="trend-value">{trendStatusLabels[tier.status]} {formatTierCny(Math.abs(tier.profit))}{tier.pax === result.breakEvenPax ? ' · 保本点' : ''}{tier.pax === benchmarkPax ? ' · 基准档' : ''}</span>
         </div>
       ))}
     </div>

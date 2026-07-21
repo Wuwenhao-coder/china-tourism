@@ -91,6 +91,8 @@ td input, td select { min-width: 110px; }
 .profit-state.is-loss::before { content: "▼"; }
 .profit-state.is-profit { color: #16715f; }
 .profit-state.is-profit::before { content: "▲"; }
+.profit-state.is-break-even { color: #5b6575; }
+.profit-state.is-break-even::before { content: "◆"; }
 .profit-trend { display: grid; gap: 7px; margin: 0 0 18px; border: 1px solid #e0e7f0; border-radius: 11px; padding: 14px; background: #f8fafc; }
 .profit-trend-item { display: grid; grid-template-columns: 38px minmax(130px, 1fr) minmax(170px, auto); align-items: center; gap: 10px; min-height: 24px; }
 .trend-pax, .trend-value { color: #53647d; font-size: 11px; }
@@ -99,6 +101,7 @@ td input, td select { min-width: 110px; }
 .trend-track.is-loss { background-image: repeating-linear-gradient(135deg, #f3dadd 0, #f3dadd 5px, #fff 5px, #fff 9px); }
 .trend-bar { display: block; height: 100%; border-radius: inherit; background: #20816d; }
 .trend-track.is-loss .trend-bar { background: #b44b54; }
+.trend-track.is-break-even .trend-bar { background: #6b778a; }
 .platform-currency-table th:not(:first-child), .platform-currency-table td:not(:first-child) { text-align: right; white-space: nowrap; }
 .platform-picker { margin-bottom: 16px; }
 .season-comparison-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
