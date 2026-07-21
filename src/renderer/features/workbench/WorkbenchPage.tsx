@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { masterDataRepository } from '../../db/masterDataRepository';
 import type { CostTemplateRecord, CurrencyRecord, PlatformRecord, VehicleRecord } from '../../db/database';
+import { calculatePricing, type PricingResult } from '../../domain/pricing/calculator';
 import type { Season } from '../../domain/pricing/types';
 import { PlatformCurrencyTable } from '../results/PlatformCurrencyTable';
 import { SeasonComparison } from '../results/SeasonComparison';
@@ -18,6 +19,10 @@ interface WorkbenchRepository {
 interface WorkbenchPageProps {
   repository?: WorkbenchRepository;
   onDraftChange?(draft: PricingDraft): void;
+  draft?: PricingDraft;
+  setDraft?: Dispatch<SetStateAction<PricingDraft>>;
+  preserveLoadedDraft?: boolean;
+  headerActions?: ReactNode;
 }
 type PricingModeKind = 'markup' | 'fixed';
 type SeasonResultView = 'single' | 'comparison';
@@ -30,16 +35,39 @@ const seasons: Array<{ value: Season; label: string }> = [
 const sourceLabels: Record<LoadSource, string> = { vehicles: '车型', costs: '成本项目', platforms: '平台费率', currencies: '币种汇率' };
 const allSources: LoadSource[] = ['vehicles', 'costs', 'platforms', 'currencies'];
 
-export function WorkbenchPage({ repository = masterDataRepository, onDraftChange }: WorkbenchPageProps) {
+export function WorkbenchPage(props: WorkbenchPageProps) {
+  if (props.draft && props.setDraft) return <ControlledWorkbench {...props} draft={props.draft} setDraft={props.setDraft} />;
+  return <StandaloneWorkbench {...props} />;
+}
+
+function StandaloneWorkbench(props: WorkbenchPageProps) {
   const { draft, setDraft, result, calculationError } = usePricingDraft(createDefaultDraft());
+  useEffect(() => { props.onDraftChange?.(draft); }, [draft, props.onDraftChange]);
+  return <WorkbenchContent {...props} draft={draft} setDraft={setDraft} result={result} calculationError={calculationError} />;
+}
+
+function ControlledWorkbench(props: WorkbenchPageProps & { draft: PricingDraft; setDraft: Dispatch<SetStateAction<PricingDraft>> }) {
+  const calculation = useMemo(() => calculateDraft(props.draft), [props.draft]);
+  useEffect(() => { props.onDraftChange?.(props.draft); }, [props.draft, props.onDraftChange]);
+  return <WorkbenchContent {...props} result={calculation.result} calculationError={calculation.calculationError} />;
+}
+
+interface WorkbenchContentProps extends WorkbenchPageProps {
+  draft: PricingDraft;
+  setDraft: Dispatch<SetStateAction<PricingDraft>>;
+  result: PricingResult | null;
+  calculationError: string | null;
+}
+
+function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, result, calculationError, preserveLoadedDraft = false, headerActions }: WorkbenchContentProps) {
   const [vehicles, setVehicles] = useState<VehicleRecord[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
-  const [capacityText, setCapacityText] = useState('22');
-  const [maxSellableText, setMaxSellableText] = useState('20');
+  const [capacityText, setCapacityText] = useState(String(draft.capacity));
+  const [maxSellableText, setMaxSellableText] = useState(String(draft.customMaxSellable ?? draft.capacity - 2));
   const [capacityError, setCapacityError] = useState<string | null>(null);
   const [maxSellableError, setMaxSellableError] = useState<string | null>(null);
-  const [selectedMode, setSelectedMode] = useState<PricingModeKind>('markup');
-  const [modeTexts, setModeTexts] = useState({ markup: '20', fixed: '' });
+  const [selectedMode, setSelectedMode] = useState<PricingModeKind>(draft.pricingMode.kind);
+  const [modeTexts, setModeTexts] = useState({ markup: draft.pricingMode.kind === 'markup' ? String(draft.pricingMode.rate * 100) : '20', fixed: draft.pricingMode.kind === 'fixed' ? String(draft.pricingMode.netUnitQuote) : '' });
   const [modeErrors, setModeErrors] = useState<Partial<Record<PricingModeKind, string>>>({});
   const [seasonResultView, setSeasonResultView] = useState<SeasonResultView>('single');
   const [platformResultView, setPlatformResultView] = useState<PlatformResultView>('all');
@@ -58,9 +86,9 @@ export function WorkbenchPage({ repository = masterDataRepository, onDraftChange
     if (vehicleResult?.ok) setVehicles(vehicleResult.value.filter((item) => item.enabled));
     setDraft((current) => ({
       ...current,
-      costs: costResult?.ok ? addMissingCostTemplates(current.costs, costResult.value) : current.costs,
-      platforms: platformResult?.ok ? platformResult.value.filter((item) => item.enabled).map(({ id, name, feeRate }) => ({ id, name, feeRate })) : current.platforms,
-      currencies: currencyResult?.ok ? currencyResult.value.filter((item) => item.enabled).map(({ code, symbol, cnyPerUnit }) => ({ code, symbol, cnyPerUnit })) : current.currencies
+      costs: !preserveLoadedDraft && costResult?.ok ? addMissingCostTemplates(current.costs, costResult.value) : current.costs,
+      platforms: !preserveLoadedDraft && platformResult?.ok ? platformResult.value.filter((item) => item.enabled).map(({ id, name, feeRate }) => ({ id, name, feeRate })) : current.platforms,
+      currencies: !preserveLoadedDraft && currencyResult?.ok ? currencyResult.value.filter((item) => item.enabled).map(({ code, symbol, cnyPerUnit }) => ({ code, symbol, cnyPerUnit })) : current.currencies
     }));
     setLoadErrors((current) => {
       const next = { ...current };
@@ -71,10 +99,9 @@ export function WorkbenchPage({ repository = masterDataRepository, onDraftChange
       return next;
     });
     setLoading(false);
-  }, [repository, setDraft]);
+  }, [preserveLoadedDraft, repository, setDraft]);
 
   useEffect(() => { void loadMasterData(allSources); }, [loadMasterData]);
-  useEffect(() => { onDraftChange?.(draft); }, [draft, onDraftChange]);
 
   const maxSellable = draft.customMaxSellable ?? draft.capacity - 2;
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === selectedVehicleId);
@@ -140,7 +167,7 @@ export function WorkbenchPage({ repository = masterDataRepository, onDraftChange
 
   return (
     <section className="page workbench-page">
-      <header className="page-header"><div><p className="eyebrow">报价准备</p><h1>核价工作台</h1><p>先确认人数和成本，再选择定价方式。输入有误时会在当前字段提示。</p></div></header>
+      <header className="page-header"><div><p className="eyebrow">报价准备</p><h1>核价工作台</h1><p>先确认人数和成本，再选择定价方式。输入有误时会在当前字段提示。</p></div>{headerActions}</header>
       {loading && <p className="loading-notice" role="status">正在加载基础资料…</p>}
       {Object.keys(loadErrors).length > 0 && <div className="load-error" role="alert"><strong>{Object.keys(loadErrors).length === 4 ? '基础资料加载失败' : '部分基础资料加载失败'}</strong>{(Object.keys(loadErrors) as LoadSource[]).map((source) => <span key={source}>{sourceLabels[source]}加载失败</span>)}<button type="button" onClick={() => void loadMasterData(Object.keys(loadErrors) as LoadSource[])}>重试加载</button></div>}
       {calculationError && <p className="field-error calculation-error" role="alert">核价计算暂不可用：{calculationError}</p>}
@@ -223,4 +250,12 @@ function parseFinite(value: string): number | null {
 function parseInteger(value: string): number | null {
   const parsed = parseFinite(value);
   return parsed !== null && Number.isInteger(parsed) ? parsed : null;
+}
+
+function calculateDraft(draft: PricingDraft): { result: PricingResult | null; calculationError: string | null } {
+  try {
+    return { result: calculatePricing(draft), calculationError: null };
+  } catch (caught) {
+    return { result: null, calculationError: caught instanceof Error ? caught.message : '输入内容有误' };
+  }
 }
