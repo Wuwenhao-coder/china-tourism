@@ -121,17 +121,51 @@ describe('全量备份与非破坏恢复', () => {
     expect(summary).toMatchObject({ mode: 'merge', added: 0, copied: 6, skipped: 0 });
   });
 
-  it('重复恢复使用稳定的 COPY 序号，相同配置则跳过', async () => {
+  it('同一冲突备份连续恢复时第二次对六表全量幂等跳过', async () => {
     await seedBackupRows();
     const text = await createFullBackup('0.1.0');
+    await db.transaction('rw', db.tables, async () => Promise.all(db.tables.map((table) => table.clear())));
+    await db.vehicles.add({ id: 'vehicle-1', name: '本机车辆', capacity: 20, prices: { low: 1, peak: 2, superPeak: 3 }, enabled: true });
+    await db.costTemplates.add({ id: 'cost-1', name: '本机成本', defaultRule: 'perTraveler', enabled: false });
+    await db.platforms.add({ id: 'platform-1', name: '本机平台', feeRate: 0.2, enabled: true });
+    await db.currencies.add({ code: 'CNY', name: '本机人民币', symbol: '¥', cnyPerUnit: 1, enabled: false });
+    await db.products.add({ ...product, name: '本机产品' });
+    await db.pricingVersions.add({ ...version, name: '本机首版' });
 
     const first = await restoreFullBackup(text, 'merge');
     const second = await restoreFullBackup(text, 'merge');
 
-    expect(first).toMatchObject({ copied: 2, skipped: 4 });
-    expect(second).toMatchObject({ copied: 2, skipped: 4 });
-    expect((await db.products.toArray()).map(({ id }) => id).sort()).toEqual(['product-1', 'product-1-COPY', 'product-1-COPY-2']);
-    expect((await db.products.toArray()).map(({ code }) => code).sort()).toEqual(['SH-001', 'SH-001-COPY', 'SH-001-COPY-2']);
+    expect(first).toMatchObject({ added: 0, copied: 6, skipped: 0 });
+    expect(second).toMatchObject({ added: 0, copied: 0, skipped: 6 });
+    expect(second.tables).toEqual({
+      vehicles: { added: 0, copied: 0, skipped: 1 },
+      costTemplates: { added: 0, copied: 0, skipped: 1 },
+      platforms: { added: 0, copied: 0, skipped: 1 },
+      currencies: { added: 0, copied: 0, skipped: 1 },
+      products: { added: 0, copied: 0, skipped: 1 },
+      pricingVersions: { added: 0, copied: 0, skipped: 1 }
+    });
+    expect((await db.products.toArray()).map(({ id }) => id).sort()).toEqual(['product-1', 'product-1-COPY']);
+    expect((await db.pricingVersions.toArray()).map(({ id }) => id).sort()).toEqual(['version-1', 'version-1-COPY']);
+  });
+
+  it('已有 COPY 内容不同时才使用下一个稳定后缀', async () => {
+    await seedBackupRows();
+    const firstText = await createFullBackup('0.1.0');
+    const changed = JSON.parse(firstText) as { tables: { vehicles: Array<{ name: string }>; products: Array<{ name: string }> } };
+    changed.tables.vehicles[0]!.name = '改版商务车';
+    changed.tables.products[0]!.name = '改版上海一日游';
+    const secondText = JSON.stringify(changed);
+    await db.vehicles.update('vehicle-1', { name: '本机车辆' });
+    await db.products.update('product-1', { name: '本机产品' });
+
+    await restoreFullBackup(firstText, 'merge');
+    const summary = await restoreFullBackup(secondText, 'merge');
+
+    expect(await db.vehicles.get('vehicle-1-COPY-2')).toMatchObject({ name: '改版商务车（恢复副本）' });
+    expect(await db.products.get('product-1-COPY-2')).toMatchObject({ code: 'SH-001-COPY-2', name: '改版上海一日游（恢复副本）' });
+    expect(summary.tables.vehicles).toEqual({ added: 0, copied: 1, skipped: 0 });
+    expect(summary.tables.products).toEqual({ added: 0, copied: 1, skipped: 0 });
   });
 
   it('基础资料字段顺序不同但内容相同时跳过而不误建副本', async () => {
@@ -146,16 +180,31 @@ describe('全量备份与非破坏恢复', () => {
     expect(await db.currencies.get('CNY-COPY')).toBeUndefined();
   });
 
-  it('即使已声明安全副本也不清空本机数据', async () => {
+  it('公开恢复只允许 merge，运行时收到旧 replace 字符串会在写库前中文拒绝', async () => {
     await seedBackupRows();
     const text = await createFullBackup('0.1.0');
     await db.products.add({ ...product, id: 'local-only', code: 'LOCAL', name: '仅本机产品' });
+    const productsBefore = await db.products.toArray();
+    const legacyCall = restoreFullBackup as (payload: string, mode: string, obsoleteSafetyFlag?: boolean) => Promise<unknown>;
 
-    await expect(restoreFullBackup(text, 'replaceAfterSafetyCopy')).rejects.toThrow('请先保存当前数据的安全备份');
-    const summary = await restoreFullBackup(text, 'replaceAfterSafetyCopy', true);
+    await expect(legacyCall(text, 'replaceAfterSafetyCopy', true)).rejects.toThrow('全量恢复只支持安全合并，不会清空或覆盖本机数据');
 
-    expect(summary.mode).toBe('merge');
-    expect(await db.products.get('local-only')).toBeDefined();
+    expect(await db.products.toArray()).toEqual(productsBefore);
+  });
+
+  it.each([
+    ['createdAt', (raw: { tables: { products: Array<Record<string, unknown>> } }) => { raw.tables.products[0]!.createdAt = 'not-a-date'; }],
+    ['updatedAt', (raw: { tables: { products: Array<Record<string, unknown>> } }) => { raw.tables.products[0]!.updatedAt = ''; }],
+    ['archivedAt', (raw: { tables: { products: Array<Record<string, unknown>> } }) => { raw.tables.products[0]!.archivedAt = 'yesterday'; }],
+    ['version.createdAt', (raw: { tables: { pricingVersions: Array<Record<string, unknown>> } }) => { raw.tables.pricingVersions[0]!.createdAt = '2026/07/20'; }]
+  ])('在写库前拒绝无效 ISO 时间：%s', async (_field, mutate) => {
+    await seedBackupRows();
+    const raw = JSON.parse(await createFullBackup('0.1.0'));
+    mutate(raw);
+    await db.transaction('rw', db.tables, async () => Promise.all(db.tables.map((table) => table.clear())));
+
+    await expect(restoreFullBackup(JSON.stringify(raw), 'merge')).rejects.toThrow('备份文件内容不完整或已损坏');
+    await expect(Promise.all(db.tables.map((table) => table.count()))).resolves.toEqual([0, 0, 0, 0, 0, 0]);
   });
 
   it('任一表写入失败时整个恢复事务回滚', async () => {

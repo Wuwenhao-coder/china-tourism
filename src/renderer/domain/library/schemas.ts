@@ -21,6 +21,7 @@ const positiveIntegerSchema = z.number().int().positive();
 const nonNegativeNumberSchema = finiteNumberSchema.nonnegative();
 const limitedStringSchema = z.string().max(PLAN_PACKAGE_V1_LIMITS.maxStringLength);
 const requiredLimitedStringSchema = limitedStringSchema.min(1);
+const isoDateTimeSchema = z.iso.datetime();
 
 export const planPackageHeaderSchema = z.object({
   format: z.literal('china-tourism-plan'),
@@ -33,9 +34,9 @@ export const productRecordSchema = z.object({
   code: requiredLimitedStringSchema,
   name: requiredLimitedStringSchema,
   tags: z.array(limitedStringSchema).max(PLAN_PACKAGE_V1_LIMITS.maxProductTags),
-  archivedAt: limitedStringSchema.nullable(),
-  createdAt: limitedStringSchema,
-  updatedAt: limitedStringSchema
+  archivedAt: isoDateTimeSchema.nullable(),
+  createdAt: isoDateTimeSchema,
+  updatedAt: isoDateTimeSchema
 }).strict();
 
 const seasonalPricesSchema = z.object({
@@ -119,7 +120,7 @@ export const pricingVersionRecordSchema = z.object({
   versionNumber: positiveIntegerSchema,
   name: requiredLimitedStringSchema,
   description: limitedStringSchema,
-  createdAt: limitedStringSchema,
+  createdAt: isoDateTimeSchema,
   schemaVersion: z.literal(1),
   inputs: pricingInputSchema,
   results: pricingResultSchema

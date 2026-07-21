@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { db } from '../../src/renderer/db/database';
 import { productRepository } from '../../src/renderer/db/productRepository';
 import { ProductLibraryPage } from '../../src/renderer/features/products/ProductLibraryPage';
+import { APP_VERSION } from '../../src/renderer/appVersion';
+import { PLAN_PACKAGE_V1_LIMITS } from '../../src/renderer/domain/library/schemas';
 
 beforeEach(async () => {
   await db.delete();
@@ -39,11 +41,11 @@ it('明确说明恢复不会清空现有数据，完成后展示中文摘要并�
   const downloadBackup = vi.fn();
   const file = new File(['{"backup":true}'], 'tour-backup.json', { type: 'application/json' });
 
-  render(<ProductLibraryPage backupActions={{ create: createBackup, restore: restoreBackup, download: downloadBackup }} appVersion="9.9.9" />);
+  render(<ProductLibraryPage backupActions={{ create: createBackup, restore: restoreBackup, download: downloadBackup }} />);
 
   expect(screen.getByText('恢复只会安全合并，不会清空现有数据，也不会覆盖本机记录。')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '导出全量备份' }));
-  await waitFor(() => expect(createBackup).toHaveBeenCalledWith('9.9.9'));
+  await waitFor(() => expect(createBackup).toHaveBeenCalledWith(APP_VERSION));
   expect(downloadBackup).toHaveBeenCalledWith('{"backup":true}', expect.stringMatching(/^china-tourism-backup-\d{4}-\d{2}-\d{2}\.json$/));
   await waitFor(() => expect(screen.getByLabelText('选择全量备份文件')).toBeEnabled());
 
@@ -61,4 +63,18 @@ it('恢复失败时显示错误且不显示成功摘要', async () => {
 
   expect(await screen.findByRole('alert')).toHaveTextContent('恢复失败：备份已损坏');
   expect(screen.queryByText(/现有数据未被清空或覆盖/)).not.toBeInTheDocument();
+});
+
+it('超过共享字节上限的备份在 FileReader 前拒绝', async () => {
+  const readAsText = vi.spyOn(FileReader.prototype, 'readAsText');
+  const restoreBackup = vi.fn();
+  const oversized = new File([], 'oversized.json', { type: 'application/json' });
+  Object.defineProperty(oversized, 'size', { value: PLAN_PACKAGE_V1_LIMITS.maxFileBytes + 1 });
+  render(<ProductLibraryPage backupActions={{ create: vi.fn(), restore: restoreBackup, download: vi.fn() }} />);
+
+  fireEvent.change(screen.getByLabelText('选择全量备份文件'), { target: { files: [oversized] } });
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('文件过大或内容异常');
+  expect(readAsText).not.toHaveBeenCalled();
+  expect(restoreBackup).not.toHaveBeenCalled();
 });

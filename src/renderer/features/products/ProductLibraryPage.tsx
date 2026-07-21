@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { APP_VERSION } from '../../appVersion';
 import { productRepository } from '../../db/productRepository';
 import { createFullBackup, restoreFullBackup, type RestoreSummary } from '../../domain/exchange/fullBackup';
 import type { ProductRecord } from '../../domain/library/types';
 import { PLAN_PACKAGE_V1_LIMITS } from '../../domain/library/schemas';
+import { isPlanPackageFileByteLengthAllowed } from '../../domain/exchange/planPackageSize';
 
 interface ProductRepository {
   create(input: Pick<ProductRecord, 'code' | 'name' | 'tags'>): PromiseLike<ProductRecord>;
@@ -17,7 +19,6 @@ interface ProductLibraryPageProps {
   onOpenProduct?(productId: string): void;
   onUseProduct?(productId: string): void;
   onImportPlan?(): void;
-  appVersion?: string;
   backupActions?: BackupActions;
 }
 
@@ -41,7 +42,7 @@ const defaultBackupActions: BackupActions = {
   download: downloadTextFile
 };
 
-export function ProductLibraryPage({ repository = productRepository, onOpenProduct, onUseProduct, onImportPlan, appVersion = '0.1.0', backupActions = defaultBackupActions }: ProductLibraryPageProps) {
+export function ProductLibraryPage({ repository = productRepository, onOpenProduct, onUseProduct, onImportPlan, backupActions = defaultBackupActions }: ProductLibraryPageProps) {
   const [tab, setTab] = useState<LibraryTab>('active');
   const [query, setQuery] = useState('');
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -150,7 +151,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
     setBackupError('');
     setRestoreNotice('');
     try {
-      const text = await backupActions.create(appVersion);
+      const text = await backupActions.create(APP_VERSION);
       backupActions.download(text, `china-tourism-backup-${new Date().toISOString().slice(0, 10)}.json`);
     } catch (caught) {
       setBackupError(`备份失败：${messageOf(caught)}`);
@@ -161,6 +162,11 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
 
   const restoreBackup = async (file: File | undefined) => {
     if (!file || backupBusy) return;
+    if (!isPlanPackageFileByteLengthAllowed(file.size)) {
+      setRestoreNotice('');
+      setBackupError('文件过大或内容异常');
+      return;
+    }
     setBackupBusy(true);
     setBackupError('');
     setRestoreNotice('');

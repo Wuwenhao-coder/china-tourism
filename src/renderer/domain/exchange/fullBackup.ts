@@ -138,16 +138,12 @@ export function inspectFullBackup(text: string): FullBackup {
 
 export async function restoreFullBackup(
   text: string,
-  mode: 'merge' | 'replaceAfterSafetyCopy',
-  safetyCopySaved = false
+  mode: 'merge' = 'merge'
 ): Promise<RestoreSummary> {
+  if (mode !== 'merge') {
+    throw new Error('全量恢复只支持安全合并，不会清空或覆盖本机数据');
+  }
   const backup = inspectFullBackup(text);
-  if (mode === 'replaceAfterSafetyCopy' && !safetyCopySaved) {
-    throw new Error('请先保存当前数据的安全备份');
-  }
-  if (mode !== 'merge' && mode !== 'replaceAfterSafetyCopy') {
-    throw new Error('不支持的恢复模式');
-  }
 
   return db.transaction('rw', db.tables, async () => {
     const tables = emptyTableSummaries();
@@ -159,37 +155,58 @@ export async function restoreFullBackup(
 
     const localProducts = await db.products.toArray();
     const localVersions = await db.pricingVersions.toArray();
-    const productIds = new Set(localProducts.map(({ id }) => id));
-    const productCodes = new Set(localProducts.map(({ code }) => code));
     const versionIds = new Set(localVersions.map(({ id }) => id));
-    const productIdMap = new Map<string, string>();
+    const productsById = new Map(localProducts.map((product) => [product.id, product]));
+    const productsByCode = new Map(localProducts.map((product) => [product.code, product]));
+    const versionsByProduct = groupVersionsByProduct(localVersions);
+    const backupVersionsByProduct = groupVersionsByProduct(backup.tables.pricingVersions);
 
     for (const source of backup.tables.products) {
-      const hasConflict = productIds.has(source.id) || productCodes.has(source.code);
-      const id = hasConflict ? availableCopyValue(source.id, productIds) : source.id;
-      const code = hasConflict ? availableCopyValue(source.code, productCodes) : source.code;
-      const record: ProductRecord = {
-        ...source,
-        id,
-        code,
-        name: hasConflict ? appendWithinLimit(source.name, '（恢复副本）') : source.name
-      };
-      await db.products.add(record);
-      productIds.add(id);
-      productCodes.add(code);
-      productIdMap.set(source.id, id);
-      increment(hasConflict ? 'copied' : 'added', tables.products);
-    }
+      const sourceVersions = backupVersionsByProduct.get(source.id) ?? [];
+      let copyNumber = 0;
+      while (true) {
+        const id = copyValueAt(source.id, copyNumber);
+        const code = copyValueAt(source.code, copyNumber);
+        const record: ProductRecord = {
+          ...source,
+          id,
+          code,
+          name: copyNumber === 0 ? source.name : appendWithinLimit(source.name, '（恢复副本）')
+        };
+        const productById = productsById.get(id);
+        const productByCode = productsByCode.get(code);
+        if (!productById && !productByCode) {
+          await db.products.add(record);
+          productsById.set(id, record);
+          productsByCode.set(code, record);
+          increment(copyNumber === 0 ? 'added' : 'copied', tables.products);
 
-    for (const source of backup.tables.pricingVersions) {
-      const productId = productIdMap.get(source.productId);
-      if (!productId) throw new Error('备份文件业务数据不一致');
-      const remappedProduct = productId !== source.productId;
-      const idConflict = versionIds.has(source.id);
-      const id = remappedProduct || idConflict ? availableCopyValue(source.id, versionIds) : source.id;
-      await db.pricingVersions.add({ ...source, id, productId });
-      versionIds.add(id);
-      increment(remappedProduct || idConflict ? 'copied' : 'added', tables.pricingVersions);
+          const restoredVersions: PricingVersionRecord[] = [];
+          for (const sourceVersion of sourceVersions) {
+            const versionId = versionIds.has(sourceVersion.id) || copyNumber > 0
+              ? availableCopyValue(sourceVersion.id, versionIds)
+              : sourceVersion.id;
+            const restored = { ...sourceVersion, id: versionId, productId: id };
+            await db.pricingVersions.add(restored);
+            restoredVersions.push(restored);
+            versionIds.add(versionId);
+            increment(versionId === sourceVersion.id && copyNumber === 0 ? 'added' : 'copied', tables.pricingVersions);
+          }
+          versionsByProduct.set(id, restoredVersions);
+          break;
+        }
+
+        if (
+          productById && productByCode && productById.id === productByCode.id &&
+          recordsEqual(productById, record) &&
+          versionGroupsEqual(versionsByProduct.get(id) ?? [], sourceVersions)
+        ) {
+          tables.products.skipped += 1;
+          tables.pricingVersions.skipped += sourceVersions.length;
+          break;
+        }
+        copyNumber += 1;
+      }
     }
 
     const totals = requiredTables.reduce(
@@ -250,31 +267,31 @@ async function mergeConfigurationTable<
   const table = db.table(name);
   const localRows = await table.toArray() as Row[];
   const localByKey = new Map(localRows.map((row) => [String(row[key]), row]));
-  const usedKeys = new Set(localByKey.keys());
   for (const source of rows as Row[]) {
     const sourceKey = String(source[key]);
-    const local = localByKey.get(sourceKey);
-    if (!local) {
-      await table.add(source);
-      usedKeys.add(sourceKey);
-      localByKey.set(sourceKey, source);
-      summary.added += 1;
-      continue;
+    let copyNumber = 0;
+    while (true) {
+      const candidateKey = copyValueAt(sourceKey, copyNumber);
+      const candidate = {
+        ...source,
+        [key]: candidateKey,
+        name: copyNumber === 0
+          ? String((source as { name: string }).name)
+          : appendWithinLimit(String((source as { name: string }).name), '（恢复副本）')
+      } as Row;
+      const local = localByKey.get(candidateKey);
+      if (!local) {
+        await table.add(candidate);
+        localByKey.set(candidateKey, candidate);
+        increment(copyNumber === 0 ? 'added' : 'copied', summary);
+        break;
+      }
+      if (recordsEqual(local, candidate)) {
+        summary.skipped += 1;
+        break;
+      }
+      copyNumber += 1;
     }
-    if (recordsEqual(local, source)) {
-      summary.skipped += 1;
-      continue;
-    }
-    const copyKey = availableCopyValue(sourceKey, usedKeys);
-    const copy = {
-      ...source,
-      [key]: copyKey,
-      name: appendWithinLimit(String((source as { name: string }).name), '（恢复副本）')
-    } as Row;
-    await table.add(copy);
-    usedKeys.add(copyKey);
-    localByKey.set(copyKey, copy);
-    summary.copied += 1;
   }
 }
 
@@ -294,6 +311,11 @@ function availableCopyValue(source: string, used: ReadonlySet<string>): string {
   return candidate;
 }
 
+function copyValueAt(source: string, copyNumber: number): string {
+  if (copyNumber === 0) return source;
+  return appendWithinLimit(source, copyNumber === 1 ? '-COPY' : `-COPY-${copyNumber}`);
+}
+
 function appendWithinLimit(value: string, suffix: string): string {
   return `${value.slice(0, Math.max(0, PLAN_PACKAGE_V1_LIMITS.maxStringLength - suffix.length))}${suffix}`;
 }
@@ -306,6 +328,29 @@ function canonicalValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalValue);
   if (!isRecord(value)) return value;
   return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalValue(value[key])]));
+}
+
+function groupVersionsByProduct(versions: PricingVersionRecord[]): Map<string, PricingVersionRecord[]> {
+  const groups = new Map<string, PricingVersionRecord[]>();
+  for (const version of versions) {
+    const group = groups.get(version.productId) ?? [];
+    group.push(version);
+    groups.set(version.productId, group);
+  }
+  return groups;
+}
+
+function versionGroupsEqual(local: PricingVersionRecord[], source: PricingVersionRecord[]): boolean {
+  if (local.length !== source.length) return false;
+  const comparable = (version: PricingVersionRecord) => {
+    const { id: _id, productId: _productId, ...snapshot } = version;
+    return snapshot;
+  };
+  const byVersionNumber = (left: PricingVersionRecord, right: PricingVersionRecord) => left.versionNumber - right.versionNumber;
+  return recordsEqual(
+    [...local].sort(byVersionNumber).map(comparable),
+    [...source].sort(byVersionNumber).map(comparable)
+  );
 }
 
 function assertUnique(values: string[]): void {
