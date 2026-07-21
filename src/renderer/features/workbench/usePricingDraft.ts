@@ -24,7 +24,6 @@ export function createDefaultDraft(): PricingDraft {
     ]
   };
 }
-
 interface PricingDraftState {
   draft: PricingDraft;
   setDraft: React.Dispatch<React.SetStateAction<PricingDraft>>;
@@ -47,4 +46,3 @@ export function usePricingDraft(initial: PricingDraft = createDefaultDraft()): P
 
   return { draft, setDraft, ...calculation };
 }
-
