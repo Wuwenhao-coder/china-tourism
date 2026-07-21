@@ -1,0 +1,42 @@
+:root {
+  font-family: "Microsoft YaHei UI", system-ui, sans-serif;
+  color: #172033;
+  background: #f4f6fa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.app-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 180px 1fr;
+}
+
+.app-shell aside {
+  background: #172033;
+  padding: 20px 12px;
+}
+
+.app-shell aside button {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 10px;
+}
+
+.app-shell main {
+  padding: 24px;
+}

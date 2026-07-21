@@ -9,3 +9,9 @@
 
 # Isolated implementation worktrees
 .worktrees/
+
+# Local dependencies and build output
+node_modules/
+dist/
+dist-electron/
+*.tsbuildinfo
