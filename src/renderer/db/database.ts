@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import type { ProductRecord, PricingVersionRecord } from '../domain/library/types';
 import type { SeasonalPrices } from '../domain/pricing/types';
 
 export interface VehicleRecord {
@@ -66,6 +67,8 @@ class PricingDatabase extends Dexie {
   costTemplates!: Table<CostTemplateRecord, string>;
   platforms!: Table<PlatformRecord, string>;
   currencies!: Table<CurrencyRecord, string>;
+  products!: Table<ProductRecord, string>;
+  pricingVersions!: Table<PricingVersionRecord, string>;
 
   constructor() {
     super('china-tourism-pricing');
@@ -74,6 +77,14 @@ class PricingDatabase extends Dexie {
       costTemplates: 'id,name,enabled',
       platforms: 'id,name,enabled',
       currencies: 'code,enabled'
+    });
+    this.version(2).stores({
+      vehicles: 'id,name,enabled',
+      costTemplates: 'id,name,enabled',
+      platforms: 'id,name,enabled',
+      currencies: 'code,enabled',
+      products: 'id,&code,name,archivedAt,updatedAt',
+      pricingVersions: 'id,[productId+versionNumber],productId,createdAt'
     });
     this.on('populate', (transaction) =>
       Promise.all([
