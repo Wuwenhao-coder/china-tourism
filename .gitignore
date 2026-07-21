@@ -6,3 +6,6 @@
 
 # Local agent configuration
 .agents/
+
+# Isolated implementation worktrees
+.worktrees/
