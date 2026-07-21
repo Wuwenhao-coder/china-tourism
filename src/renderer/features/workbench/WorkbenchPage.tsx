@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { masterDataRepository } from '../../db/masterDataRepository';
 import type { CostTemplateRecord, CurrencyRecord, PlatformRecord, VehicleRecord } from '../../db/database';
 import type { Season } from '../../domain/pricing/types';
@@ -12,49 +12,54 @@ interface WorkbenchRepository {
   listCurrencies(): PromiseLike<CurrencyRecord[]>;
 }
 
-interface WorkbenchPageProps {
-  repository?: WorkbenchRepository;
-}
+interface WorkbenchPageProps { repository?: WorkbenchRepository }
+type PricingModeKind = 'markup' | 'fixed';
+type LoadSource = 'vehicles' | 'costs' | 'platforms' | 'currencies';
 
 const seasons: Array<{ value: Season; label: string }> = [
-  { value: 'low', label: '淡季' },
-  { value: 'peak', label: '旺季' },
-  { value: 'superPeak', label: '超旺季' }
+  { value: 'low', label: '淡季' }, { value: 'peak', label: '旺季' }, { value: 'superPeak', label: '超旺季' }
 ];
+const sourceLabels: Record<LoadSource, string> = { vehicles: '车型', costs: '成本项目', platforms: '平台费率', currencies: '币种汇率' };
 
 export function WorkbenchPage({ repository = masterDataRepository }: WorkbenchPageProps) {
-  const { draft, setDraft } = usePricingDraft(createDefaultDraft());
+  const { draft, setDraft, calculationError } = usePricingDraft(createDefaultDraft());
   const [vehicles, setVehicles] = useState<VehicleRecord[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
-  const [fixedQuoteText, setFixedQuoteText] = useState('0');
-  const [markupText, setMarkupText] = useState('20');
-  const [pricingError, setPricingError] = useState<string | null>(null);
+  const [capacityText, setCapacityText] = useState('22');
+  const [maxSellableText, setMaxSellableText] = useState('20');
+  const [capacityError, setCapacityError] = useState<string | null>(null);
+  const [maxSellableError, setMaxSellableError] = useState<string | null>(null);
+  const [selectedMode, setSelectedMode] = useState<PricingModeKind>('markup');
+  const [modeTexts, setModeTexts] = useState({ markup: '20', fixed: '' });
+  const [modeErrors, setModeErrors] = useState<Partial<Record<PricingModeKind, string>>>({});
+  const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState<Partial<Record<LoadSource, string>>>({});
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const [vehicleRows, templates, platforms, currencies] = await Promise.all([
-          repository.listVehicles(), repository.listCostTemplates(), repository.listPlatforms(), repository.listCurrencies()
-        ]);
-        if (!active) return;
-        setVehicles(vehicleRows.filter((item) => item.enabled));
-        setDraft((current) => ({
-          ...current,
-          costs: current.costs.length > 0 ? current.costs : templates.filter((item) => item.enabled).map(templateToCost),
-          platforms: platforms.filter((item) => item.enabled).map(({ id, name, feeRate }) => ({ id, name, feeRate })),
-          currencies: currencies.filter((item) => item.enabled).map(({ code, symbol, cnyPerUnit }) => ({ code, symbol, cnyPerUnit }))
-        }));
-      } catch {
-        // Defaults remain usable when local storage is temporarily unavailable.
-      }
-    })();
-    return () => { active = false; };
+  const loadMasterData = useCallback(async () => {
+    setLoading(true);
+    const results = await Promise.all([
+      settle(() => repository.listVehicles()), settle(() => repository.listCostTemplates()),
+      settle(() => repository.listPlatforms()), settle(() => repository.listCurrencies())
+    ]);
+    const [vehicleResult, costResult, platformResult, currencyResult] = results;
+    const nextErrors: Partial<Record<LoadSource, string>> = {};
+    if (vehicleResult.ok) setVehicles(vehicleResult.value.filter((item) => item.enabled)); else nextErrors.vehicles = vehicleResult.message;
+    setDraft((current) => ({
+      ...current,
+      costs: costResult.ok ? costResult.value.filter((item) => item.enabled).map(templateToCost) : current.costs,
+      platforms: platformResult.ok ? platformResult.value.filter((item) => item.enabled).map(({ id, name, feeRate }) => ({ id, name, feeRate })) : current.platforms,
+      currencies: currencyResult.ok ? currencyResult.value.filter((item) => item.enabled).map(({ code, symbol, cnyPerUnit }) => ({ code, symbol, cnyPerUnit })) : current.currencies
+    }));
+    if (!costResult.ok) nextErrors.costs = costResult.message;
+    if (!platformResult.ok) nextErrors.platforms = platformResult.message;
+    if (!currencyResult.ok) nextErrors.currencies = currencyResult.message;
+    setLoadErrors(nextErrors);
+    setLoading(false);
   }, [repository, setDraft]);
 
-  const maxSellable = Number.isInteger(draft.capacity) && draft.capacity > 2
-    ? Math.max(1, Math.min(draft.customMaxSellable ?? draft.capacity - 2, draft.capacity - 2))
-    : 1;
+  useEffect(() => { void loadMasterData(); }, [loadMasterData]);
+
+  const maxSellable = draft.customMaxSellable ?? draft.capacity - 2;
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === selectedVehicleId);
   const vehicleCost = draft.costs.find((item) => item.id === 'vehicle-cost');
   const hasVehicleOverride = Boolean(selectedVehicle && vehicleCost && seasons.some(({ value }) => vehicleCost.prices[value] !== selectedVehicle.prices[value]));
@@ -64,93 +69,75 @@ export function WorkbenchPage({ repository = masterDataRepository }: WorkbenchPa
     setSelectedVehicleId(id);
     const vehicle = vehicles.find((item) => item.id === id);
     if (!vehicle) return;
-    setDraft((current) => ({
-      ...current,
-      capacity: vehicle.capacity,
-      customMaxSellable: vehicle.capacity - 2,
-      benchmarkPax: Math.min(current.benchmarkPax, vehicle.capacity - 2),
-      costs: [
-        {
-          id: 'vehicle-cost',
-          name: '车辆费用',
-          billingRule: 'fixed',
-          quantity: 1,
-          prices: { ...vehicle.prices }
-        },
-        ...current.costs.filter((item) => item.id !== 'vehicle-cost')
-      ]
-    }));
+    const limit = vehicle.capacity - 2;
+    setCapacityText(String(vehicle.capacity)); setMaxSellableText(String(limit)); setCapacityError(null); setMaxSellableError(null);
+    setDraft((current) => ({ ...current, capacity: vehicle.capacity, customMaxSellable: limit, benchmarkPax: Math.min(current.benchmarkPax, limit), costs: [{ id: 'vehicle-cost', name: '车辆费用', billingRule: 'fixed', quantity: 1, prices: { ...vehicle.prices } }, ...current.costs.filter((item) => item.id !== 'vehicle-cost')] }));
   };
 
   const updateCapacity = (value: string) => {
-    const capacity = Number(value);
-    const defaultMax = Math.max(1, capacity - 2);
-    setSelectedVehicleId('');
-    setDraft((current) => ({ ...current, capacity, customMaxSellable: defaultMax, benchmarkPax: Math.min(current.benchmarkPax, defaultMax) }));
+    setCapacityText(value); setSelectedVehicleId('');
+    const parsed = parseInteger(value);
+    if (parsed === null || parsed <= 2) { setCapacityError('核载人数必须是大于2的整数'); return; }
+    setCapacityError(null);
+    const limit = parsed - 2;
+    setMaxSellableText(String(limit)); setMaxSellableError(null);
+    setDraft((current) => ({ ...current, capacity: parsed, customMaxSellable: limit, benchmarkPax: Math.min(current.benchmarkPax, limit) }));
   };
 
   const updateMax = (value: string) => {
-    const customMaxSellable = Number(value);
-    setDraft((current) => ({ ...current, customMaxSellable, benchmarkPax: Math.min(current.benchmarkPax, Math.max(1, customMaxSellable)) }));
+    setMaxSellableText(value);
+    const parsed = parseInteger(value);
+    const highest = draft.capacity - 2;
+    if (parsed === null || parsed < 1 || parsed > highest) { setMaxSellableError(`最大可售人数必须在1到${highest}之间`); return; }
+    setMaxSellableError(null);
+    setDraft((current) => ({ ...current, customMaxSellable: parsed, benchmarkPax: Math.min(current.benchmarkPax, parsed) }));
   };
 
-  const setMode = (kind: 'markup' | 'fixed') => {
-    setPricingError(null);
-    setDraft((current) => ({ ...current, pricingMode: kind === 'markup' ? { kind, rate: Number(markupText) / 100 } : { kind, netUnitQuote: Number(fixedQuoteText) } }));
+  const validateMode = (kind: PricingModeKind, value: string): string | null => {
+    const parsed = parseFinite(value);
+    if (kind === 'fixed') return parsed === null || parsed <= 0 ? '请输入大于0的平台前净价' : null;
+    return parsed === null ? '请输入成本加价率' : parsed < 0 ? '成本加价率不能小于0' : null;
   };
 
-  const updateMarkup = (value: string) => {
-    setMarkupText(value);
-    const number = Number(value);
-    const message = value.trim() === '' ? '请输入成本加价率' : number < 0 ? '成本加价率不能小于0' : null;
-    setPricingError(message);
-    if (Number.isFinite(number)) setDraft((current) => ({ ...current, pricingMode: { kind: 'markup', rate: number / 100 } }));
+  const commitMode = (kind: PricingModeKind, value: string) => {
+    const message = validateMode(kind, value);
+    setModeErrors((current) => ({ ...current, [kind]: message ?? undefined }));
+    if (message) return;
+    const parsed = Number(value);
+    setDraft((current) => ({ ...current, pricingMode: kind === 'markup' ? { kind, rate: parsed / 100 } : { kind, netUnitQuote: parsed } }));
   };
 
-  const updateFixedQuote = (value: string) => {
-    setFixedQuoteText(value);
-    const number = Number(value);
-    const message = value.trim() === '' || number <= 0 ? '请输入大于0的平台前净价' : null;
-    setPricingError(message);
-    if (Number.isFinite(number)) setDraft((current) => ({ ...current, pricingMode: { kind: 'fixed', netUnitQuote: number } }));
+  const selectMode = (kind: PricingModeKind) => { setSelectedMode(kind); commitMode(kind, modeTexts[kind]); };
+  const updateModeText = (kind: PricingModeKind, value: string) => {
+    setModeTexts((current) => ({ ...current, [kind]: value }));
+    commitMode(kind, value);
   };
 
   return (
     <section className="page workbench-page">
       <header className="page-header"><div><p className="eyebrow">报价准备</p><h1>核价工作台</h1><p>先确认人数和成本，再选择定价方式。输入有误时会在当前字段提示。</p></div></header>
+      {loading && <p className="loading-notice" role="status">正在加载基础资料…</p>}
+      {Object.keys(loadErrors).length > 0 && <div className="load-error" role="alert"><strong>{Object.keys(loadErrors).length === 4 ? '基础资料加载失败' : '部分基础资料加载失败'}</strong>{(Object.keys(loadErrors) as LoadSource[]).map((source) => <span key={source}>{sourceLabels[source]}加载失败</span>)}<button type="button" onClick={() => void loadMasterData()}>重试加载</button></div>}
+      {calculationError && <p className="field-error calculation-error" role="alert">核价计算暂不可用：{calculationError}</p>}
 
       <div className="card form-section">
         <div className="section-heading"><div><h2>行程与人数</h2><p>系统默认预留司机、导游2个座位，最大可售人数可继续向下调整。</p></div></div>
         <div className="form-grid">
           <label>选择车型<select aria-label="选择车型" value={selectedVehicleId} onChange={(event) => selectVehicle(event.target.value)}><option value="">手动输入</option>{vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>)}</select></label>
-          <label>车型核载人数<input aria-label="车型核载人数" type="number" min="3" value={draft.capacity} onChange={(event) => updateCapacity(event.target.value)} /></label>
-          <label>最大可售人数<input aria-label="最大可售人数" type="number" min="1" max={Math.max(1, draft.capacity - 2)} value={draft.customMaxSellable} onChange={(event) => updateMax(event.target.value)} /><span className="field-help">计算范围：1–{maxSellable}人</span></label>
-          <label>定价基准人数<select aria-label="定价基准人数" value={Math.min(draft.benchmarkPax, maxSellable)} onChange={(event) => setDraft((current) => ({ ...current, benchmarkPax: Number(event.target.value) }))}>{benchmarkOptions.map((pax) => <option key={pax} value={pax}>{pax}人</option>)}</select></label>
+          <label>车型核载人数<input aria-label="车型核载人数" inputMode="numeric" value={capacityText} onChange={(event) => updateCapacity(event.target.value)} />{capacityError && <span className="field-error" role="alert">{capacityError}</span>}</label>
+          <label>最大可售人数<input aria-label="最大可售人数" inputMode="numeric" value={maxSellableText} onChange={(event) => updateMax(event.target.value)} /><span className="field-help">计算范围：1–{maxSellable}人</span>{maxSellableError && <span className="field-error" role="alert">{maxSellableError}</span>}</label>
+          <label>定价基准人数<select aria-label="定价基准人数" value={draft.benchmarkPax} onChange={(event) => setDraft((current) => ({ ...current, benchmarkPax: Number(event.target.value) }))}>{benchmarkOptions.map((pax) => <option key={pax} value={pax}>{pax}人</option>)}</select></label>
         </div>
       </div>
 
-      <div className="card season-card">
-        <div><h2>核价季节</h2><p>当前季节用于本次核价，三季成本仍会完整保留。</p></div>
-        <div className="segmented" aria-label="核价季节">{seasons.map((season) => <button key={season.value} type="button" aria-pressed={draft.season === season.value} onClick={() => setDraft((current) => ({ ...current, season: season.value }))}>{season.label}</button>)}</div>
-      </div>
-
-      <div className="card">
-        {hasVehicleOverride && <p className="status-badge">已覆盖车型价格</p>}
-        <CostEditor items={draft.costs} onChange={(costs) => setDraft((current) => ({ ...current, costs }))} />
-      </div>
+      <div className="card season-card"><div><h2>核价季节</h2><p>当前季节用于本次核价，三季成本仍会完整保留。</p></div><div className="segmented" aria-label="核价季节">{seasons.map((season) => <button key={season.value} type="button" aria-pressed={draft.season === season.value} onClick={() => setDraft((current) => ({ ...current, season: season.value }))}>{season.label}</button>)}</div></div>
+      <div className="card">{hasVehicleOverride && <p className="status-badge">已覆盖车型价格</p>}<CostEditor key={selectedVehicleId || 'manual'} items={draft.costs} onChange={(costs) => setDraft((current) => ({ ...current, costs }))} /></div>
 
       <div className="card form-section">
         <div className="section-heading"><div><h2>定价方式</h2><p>二选一：按成本加价，或直接输入平台扣费前的人均净价。</p></div></div>
-        <div className="pricing-mode-grid">
-          <label className="choice-card"><input type="radio" name="pricing-mode" checked={draft.pricingMode.kind === 'markup'} onChange={() => setMode('markup')} />按成本加价</label>
-          <label className="choice-card"><input type="radio" name="pricing-mode" checked={draft.pricingMode.kind === 'fixed'} onChange={() => setMode('fixed')} />固定平台前净价</label>
-        </div>
-        {draft.pricingMode.kind === 'markup' ? (
-          <label className="single-field">成本加价率（%）<input aria-label="成本加价率（%）" type="number" min="0" value={markupText} onChange={(event) => updateMarkup(event.target.value)} /></label>
-        ) : (
-          <label className="single-field">平台前净价（元/人）<input aria-label="平台前净价（元/人）" type="number" min="0.01" value={fixedQuoteText} onChange={(event) => updateFixedQuote(event.target.value)} /></label>
-        )}
-        {pricingError && <p className="field-error" role="alert">{pricingError}</p>}
+        <div className="pricing-mode-grid"><label className="choice-card"><input type="radio" name="pricing-mode" checked={selectedMode === 'markup'} onChange={() => selectMode('markup')} />按成本加价</label><label className="choice-card"><input type="radio" name="pricing-mode" checked={selectedMode === 'fixed'} onChange={() => selectMode('fixed')} />固定平台前净价</label></div>
+        {selectedMode === 'markup' ? <label className="single-field">成本加价率（%）<input aria-label="成本加价率（%）" inputMode="decimal" value={modeTexts.markup} onChange={(event) => updateModeText('markup', event.target.value)} /></label> : <label className="single-field">平台前净价（元/人）<input aria-label="平台前净价（元/人）" inputMode="decimal" value={modeTexts.fixed} onChange={(event) => updateModeText('fixed', event.target.value)} /></label>}
+        {modeErrors[selectedMode] && <p className="field-error" role="alert">{modeErrors[selectedMode]}</p>}
       </div>
     </section>
   );
@@ -158,4 +145,19 @@ export function WorkbenchPage({ repository = masterDataRepository }: WorkbenchPa
 
 function templateToCost(template: CostTemplateRecord) {
   return { id: template.id, name: template.name, billingRule: template.defaultRule, quantity: 1, prices: { low: 0, peak: 0, superPeak: 0 } };
+}
+
+async function settle<T>(load: () => PromiseLike<T>): Promise<{ ok: true; value: T } | { ok: false; message: string }> {
+  try { return { ok: true, value: await load() }; } catch (error) { return { ok: false, message: error instanceof Error ? error.message : '读取失败' }; }
+}
+
+function parseFinite(value: string): number | null {
+  if (!value.trim()) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseInteger(value: string): number | null {
+  const parsed = parseFinite(value);
+  return parsed !== null && Number.isInteger(parsed) ? parsed : null;
 }

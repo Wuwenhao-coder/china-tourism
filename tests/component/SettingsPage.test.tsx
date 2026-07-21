@@ -1,22 +1,23 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
+import type { CostTemplateRecord, CurrencyRecord, PlatformRecord, VehicleRecord } from '../../src/renderer/db/database';
 import { SettingsPage } from '../../src/renderer/features/settings/SettingsPage';
 
 function createRepository() {
   return {
     listVehicles: vi.fn(async () => [{ id: 'bus-22', name: '22座中巴', capacity: 22, prices: { low: 1600, peak: 1800, superPeak: 2200 }, enabled: true }]),
-    saveVehicle: vi.fn(async () => 'bus-22'),
-    disableVehicle: vi.fn(async () => 1),
+    saveVehicle: vi.fn(async (_record: VehicleRecord) => 'bus-22'),
+    disableVehicle: vi.fn(async (_id: string) => 1),
     listCostTemplates: vi.fn(async () => [{ id: 'guide', name: '导游费', defaultRule: 'fixed' as const, enabled: true }]),
-    saveCostTemplate: vi.fn(async () => 'guide'),
-    disableCostTemplate: vi.fn(async () => 1),
+    saveCostTemplate: vi.fn(async (_record: CostTemplateRecord) => 'guide'),
+    disableCostTemplate: vi.fn(async (_id: string) => 1),
     listPlatforms: vi.fn(async () => [{ id: 'klook', name: 'Klook', feeRate: 0.18, enabled: true }]),
-    savePlatform: vi.fn(async () => 'klook'),
-    disablePlatform: vi.fn(async () => 1),
+    savePlatform: vi.fn(async (_record: PlatformRecord) => 'klook'),
+    disablePlatform: vi.fn(async (_id: string) => 1),
     listCurrencies: vi.fn(async () => [{ code: 'USD', name: '美元', symbol: '$', cnyPerUnit: 7.3, enabled: true }]),
-    saveCurrency: vi.fn(async () => 'USD'),
-    disableCurrency: vi.fn(async () => 1)
+    saveCurrency: vi.fn(async (_record: CurrencyRecord) => 'USD'),
+    disableCurrency: vi.fn(async (_code: string) => 1)
   };
 }
 
@@ -24,20 +25,21 @@ it('offers the four approved master-data tabs and loads their records', async ()
   const repository = createRepository();
   render(<SettingsPage repository={repository} />);
   expect(await screen.findByDisplayValue('22座中巴')).toBeVisible();
-  expect(screen.getByRole('tab', { name: '车型' })).toBeVisible();
-  expect(screen.getByRole('tab', { name: '成本项目' })).toBeVisible();
-  expect(screen.getByRole('tab', { name: '平台费率' })).toBeVisible();
-  expect(screen.getByRole('tab', { name: '币种汇率' })).toBeVisible();
-  fireEvent.click(screen.getByRole('tab', { name: '平台费率' }));
+  expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '车型' })).toBeVisible();
+  expect(screen.getByRole('button', { name: '成本项目' })).toBeVisible();
+  expect(screen.getByRole('button', { name: '平台费率' })).toBeVisible();
+  expect(screen.getByRole('button', { name: '币种汇率' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '平台费率' }));
   expect(await screen.findByDisplayValue('Klook')).toBeVisible();
-  fireEvent.click(screen.getByRole('tab', { name: '币种汇率' }));
+  fireEvent.click(screen.getByRole('button', { name: '币种汇率' }));
   expect(await screen.findByDisplayValue('美元')).toBeVisible();
 });
 
 it('saves an edited platform fee and shows invalid percentages inline', async () => {
   const repository = createRepository();
   render(<SettingsPage repository={repository} />);
-  fireEvent.click(screen.getByRole('tab', { name: '平台费率' }));
+  fireEvent.click(screen.getByRole('button', { name: '平台费率' }));
   const row = (await screen.findByDisplayValue('Klook')).closest('tr')!;
   const feeInput = within(row).getByLabelText('Klook平台费率（%）');
   fireEvent.change(feeInput, { target: { value: '100' } });
@@ -56,4 +58,97 @@ it('can disable a master-data row without deleting it from the page', async () =
   fireEvent.click(within(row).getByRole('button', { name: '停用' }));
   await waitFor(() => expect(repository.disableVehicle).toHaveBeenCalledWith('bus-22'));
   expect(within(row).getByText('已停用')).toBeVisible();
+});
+
+it('adds, saves, and disables a cost template through visible controls', async () => {
+  const repository = createRepository();
+  render(<SettingsPage repository={repository} />);
+  fireEvent.click(screen.getByRole('button', { name: '成本项目' }));
+  fireEvent.click(screen.getByRole('button', { name: '新增成本项目' }));
+
+  const name = screen.getByDisplayValue('新成本项目');
+  const row = name.closest('tr')!;
+  fireEvent.change(name, { target: { value: '领队服务费' } });
+  fireEvent.change(within(row).getByLabelText('领队服务费默认计费方式'), { target: { value: 'perTraveler' } });
+  fireEvent.click(within(row).getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(repository.saveCostTemplate).toHaveBeenCalledWith(expect.objectContaining({ name: '领队服务费', defaultRule: 'perTraveler' })));
+  const saved = repository.saveCostTemplate.mock.calls.at(-1)![0];
+  fireEvent.click(within(row).getByRole('button', { name: '停用' }));
+  await waitFor(() => expect(repository.disableCostTemplate).toHaveBeenCalledWith(saved.id));
+  expect(within(row).getByText('已停用')).toBeVisible();
+});
+
+it('adds, saves, and disables a platform', async () => {
+  const repository = createRepository();
+  render(<SettingsPage repository={repository} />);
+  fireEvent.click(screen.getByRole('button', { name: '平台费率' }));
+  fireEvent.click(screen.getByRole('button', { name: '新增平台' }));
+
+  const name = screen.getByDisplayValue('新平台');
+  const row = name.closest('tr')!;
+  fireEvent.change(name, { target: { value: 'GetYourGuide' } });
+  fireEvent.change(within(row).getByLabelText('GetYourGuide平台费率（%）'), { target: { value: '22' } });
+  fireEvent.click(within(row).getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(repository.savePlatform).toHaveBeenCalledWith(expect.objectContaining({ name: 'GetYourGuide', feeRate: 0.22 })));
+  const saved = repository.savePlatform.mock.calls.at(-1)![0];
+  fireEvent.click(within(row).getByRole('button', { name: '停用' }));
+  await waitFor(() => expect(repository.disablePlatform).toHaveBeenCalledWith(saved.id));
+});
+
+it('adds a currency with a normalized real code, rejects duplicates, and can disable it', async () => {
+  const repository = createRepository();
+  render(<SettingsPage repository={repository} />);
+  fireEvent.click(screen.getByRole('button', { name: '币种汇率' }));
+  await screen.findByDisplayValue('美元');
+  fireEvent.click(screen.getByRole('button', { name: '新增币种' }));
+
+  const code = screen.getByLabelText('新币种代码');
+  const row = code.closest('tr')!;
+  expect(code).not.toHaveAttribute('readonly');
+  fireEvent.change(code, { target: { value: ' usd ' } });
+  fireEvent.click(within(row).getByRole('button', { name: '保存' }));
+  expect(await within(row).findByText('币种代码已存在')).toBeVisible();
+  expect(repository.saveCurrency).not.toHaveBeenCalled();
+
+  fireEvent.change(code, { target: { value: ' eur ' } });
+  fireEvent.change(within(row).getByLabelText('EUR币种名称'), { target: { value: '欧元' } });
+  fireEvent.change(within(row).getByLabelText('欧元符号'), { target: { value: '€' } });
+  fireEvent.change(within(row).getByLabelText('欧元人民币汇率'), { target: { value: '8.2' } });
+  fireEvent.click(within(row).getByRole('button', { name: '保存' }));
+
+  await waitFor(() => expect(repository.saveCurrency).toHaveBeenCalledWith({ code: 'EUR', name: '欧元', symbol: '€', cnyPerUnit: 8.2, enabled: true }));
+  expect(within(row).getByLabelText('欧元代码')).toHaveValue('EUR');
+  expect(within(row).getByLabelText('欧元代码')).toHaveAttribute('readonly');
+  fireEvent.click(within(row).getByRole('button', { name: '停用' }));
+  await waitFor(() => expect(repository.disableCurrency).toHaveBeenCalledWith('EUR'));
+});
+
+it('adds and saves a vehicle before disabling it', async () => {
+  const repository = createRepository();
+  render(<SettingsPage repository={repository} />);
+  await screen.findByDisplayValue('22座中巴');
+  fireEvent.click(screen.getByRole('button', { name: '新增车型' }));
+  const name = screen.getByDisplayValue('新车型');
+  const row = name.closest('tr')!;
+  fireEvent.change(name, { target: { value: '9座商务车' } });
+  fireEvent.change(within(row).getByLabelText('9座商务车核载人数'), { target: { value: '9' } });
+  fireEvent.click(within(row).getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(repository.saveVehicle).toHaveBeenCalledWith(expect.objectContaining({ name: '9座商务车', capacity: 9 })));
+  const saved = repository.saveVehicle.mock.calls.at(-1)![0];
+  fireEvent.click(within(row).getByRole('button', { name: '停用' }));
+  await waitFor(() => expect(repository.disableVehicle).toHaveBeenCalledWith(saved.id));
+});
+
+it('shows localized row errors when save or disable rejects and preserves the row state', async () => {
+  const repository = createRepository();
+  repository.saveVehicle.mockRejectedValueOnce(new Error('磁盘不可用'));
+  repository.disableVehicle.mockRejectedValueOnce(new Error('网络中断'));
+  render(<SettingsPage repository={repository} />);
+  const row = (await screen.findByDisplayValue('22座中巴')).closest('tr')!;
+
+  fireEvent.click(within(row).getByRole('button', { name: '保存' }));
+  expect(await within(row).findByText('保存失败：磁盘不可用')).toBeVisible();
+  fireEvent.click(within(row).getByRole('button', { name: '停用' }));
+  expect(await within(row).findByText('停用失败：网络中断')).toBeVisible();
+  expect(within(row).getByRole('button', { name: '停用' })).toBeVisible();
 });

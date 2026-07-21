@@ -18,8 +18,8 @@ const repository = {
 
 it('defaults 22 seats to 20 and accepts a lower custom sellable limit', async () => {
   render(<WorkbenchPage repository={repository} />);
-  expect(screen.getByLabelText('车型核载人数')).toHaveValue(22);
-  expect(screen.getByLabelText('最大可售人数')).toHaveValue(20);
+  expect(screen.getByLabelText('车型核载人数')).toHaveValue('22');
+  expect(screen.getByLabelText('最大可售人数')).toHaveValue('20');
   fireEvent.change(screen.getByLabelText('最大可售人数'), { target: { value: '16' } });
   expect(await screen.findByText('计算范围：1–16人')).toBeVisible();
   expect(screen.getByLabelText('定价基准人数')).toHaveValue('10');
@@ -31,9 +31,9 @@ it('replaces the unique vehicle cost row when another vehicle is selected', asyn
   fireEvent.change(vehicle, { target: { value: 'bus-22' } });
   fireEvent.change(vehicle, { target: { value: 'bus-35' } });
   await waitFor(() => expect(screen.getAllByText('车辆费用')).toHaveLength(1));
-  expect(screen.getByLabelText('车辆费用淡季单价')).toHaveValue(2400);
-  expect(screen.getByLabelText('车型核载人数')).toHaveValue(35);
-  expect(screen.getByLabelText('最大可售人数')).toHaveValue(33);
+  expect(screen.getByLabelText('车辆费用淡季单价')).toHaveValue('2400');
+  expect(screen.getByLabelText('车型核载人数')).toHaveValue('35');
+  expect(screen.getByLabelText('最大可售人数')).toHaveValue('33');
 });
 
 it('edits all three seasonal prices, billing rule, and marks a vehicle override', async () => {
@@ -45,9 +45,9 @@ it('edits all three seasonal prices, billing rule, and marks a vehicle override'
   fireEvent.change(screen.getByLabelText('车辆费用超旺季单价'), { target: { value: '2300' } });
   expect(screen.getByText('已覆盖车型价格')).toBeVisible();
   expect(screen.getByLabelText('车辆费用计费方式')).toHaveValue('perTraveler');
-  expect(screen.getByLabelText('车辆费用淡季单价')).toHaveValue(1700);
-  expect(screen.getByLabelText('车辆费用旺季单价')).toHaveValue(1900);
-  expect(screen.getByLabelText('车辆费用超旺季单价')).toHaveValue(2300);
+  expect(screen.getByLabelText('车辆费用淡季单价')).toHaveValue('1700');
+  expect(screen.getByLabelText('车辆费用旺季单价')).toHaveValue('1900');
+  expect(screen.getByLabelText('车辆费用超旺季单价')).toHaveValue('2300');
 });
 
 it('switches pricing modes and keeps invalid input local instead of rendering NaN', () => {
@@ -70,3 +70,87 @@ it('uses explicit season tabs and allows the benchmark tier to be selected', () 
   expect(screen.getByLabelText('定价基准人数')).toHaveValue('16');
 });
 
+it('does not commit an invalid fixed quote and restores its cached error when returning to the mode', () => {
+  render(<WorkbenchPage repository={repository} />);
+
+  fireEvent.click(screen.getByRole('radio', { name: '固定平台前净价' }));
+  expect(screen.getByRole('radio', { name: '固定平台前净价' })).toBeChecked();
+  expect(screen.getByText('请输入大于0的平台前净价')).toBeVisible();
+
+  fireEvent.change(screen.getByLabelText('平台前净价（元/人）'), { target: { value: '680' } });
+  expect(screen.queryByText('请输入大于0的平台前净价')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('平台前净价（元/人）'), { target: { value: '' } });
+  fireEvent.click(screen.getByRole('radio', { name: '按成本加价' }));
+  fireEvent.click(screen.getByRole('radio', { name: '固定平台前净价' }));
+
+  expect(screen.getByText('请输入大于0的平台前净价')).toBeVisible();
+  expect(screen.getByLabelText('平台前净价（元/人）')).toHaveValue('');
+});
+
+it('keeps invalid capacity and limit text local and converges benchmark after a valid limit change', () => {
+  render(<WorkbenchPage repository={repository} />);
+  const capacity = screen.getByLabelText('车型核载人数');
+  const limit = screen.getByLabelText('最大可售人数');
+
+  fireEvent.change(capacity, { target: { value: '' } });
+  expect(capacity).toHaveValue('');
+  expect(screen.getByText('核载人数必须是大于2的整数')).toBeVisible();
+  expect(screen.getByText('计算范围：1–20人')).toBeVisible();
+
+  fireEvent.change(capacity, { target: { value: '22.5' } });
+  expect(screen.getByText('核载人数必须是大于2的整数')).toBeVisible();
+  fireEvent.change(capacity, { target: { value: '22' } });
+
+  fireEvent.change(screen.getByLabelText('定价基准人数'), { target: { value: '20' } });
+  fireEvent.change(limit, { target: { value: '21' } });
+  expect(limit).toHaveValue('21');
+  expect(screen.getByText('最大可售人数必须在1到20之间')).toBeVisible();
+  expect(screen.getByText('计算范围：1–20人')).toBeVisible();
+
+  fireEvent.change(limit, { target: { value: '16' } });
+  expect(screen.queryByText('最大可售人数必须在1到20之间')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('定价基准人数')).toHaveValue('16');
+});
+
+it('validates cost quantity and seasonal prices without replacing the last valid draft values', async () => {
+  const { container } = render(<WorkbenchPage repository={repository} />);
+  fireEvent.change(await screen.findByLabelText('选择车型'), { target: { value: 'bus-22' } });
+
+  fireEvent.change(screen.getByLabelText('车辆费用数量'), { target: { value: '0' } });
+  expect(screen.getByText('数量必须是大于0的整数')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('车辆费用旺季单价'), { target: { value: '-1' } });
+  expect(screen.getByText('旺季单价必须是大于或等于0的数字')).toBeVisible();
+  expect(container).not.toHaveTextContent('NaN');
+
+  fireEvent.change(screen.getByLabelText('车辆费用数量'), { target: { value: '2' } });
+  fireEvent.change(screen.getByLabelText('车辆费用旺季单价'), { target: { value: '1900' } });
+  expect(screen.queryByText('数量必须是大于0的整数')).not.toBeInTheDocument();
+  expect(screen.queryByText('旺季单价必须是大于或等于0的数字')).not.toBeInTheDocument();
+});
+
+it('shows repository loading, preserves partial data, and retries failed sources', async () => {
+  const retryingRepository = {
+    listVehicles: vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(vehicles),
+    listCostTemplates: vi.fn(async () => [{ id: 'guide', name: '导游费', defaultRule: 'fixed' as const, enabled: true }]),
+    listPlatforms: vi.fn(async () => [{ id: 'direct', name: '直销', feeRate: 0, enabled: true }]),
+    listCurrencies: vi.fn(async () => [{ code: 'CNY', name: '人民币', symbol: '¥', cnyPerUnit: 1, enabled: true }])
+  };
+
+  render(<WorkbenchPage repository={retryingRepository} />);
+  expect(screen.getByText('正在加载基础资料…')).toBeVisible();
+  expect(await screen.findByText('车型加载失败')).toBeVisible();
+  expect(screen.getByDisplayValue('导游费')).toBeVisible();
+
+  fireEvent.click(screen.getByRole('button', { name: '重试加载' }));
+  await waitFor(() => expect(screen.getByLabelText('选择车型')).toHaveTextContent('22座中巴'));
+  expect(screen.queryByText('车型加载失败')).not.toBeInTheDocument();
+});
+
+it('surfaces calculation errors from loaded master data', async () => {
+  const invalidRepository = {
+    ...repository,
+    listPlatforms: vi.fn(async () => [{ id: 'bad', name: '错误平台', feeRate: 1, enabled: true }])
+  };
+  render(<WorkbenchPage repository={invalidRepository} />);
+  expect(await screen.findByText(/核价计算暂不可用/)).toBeVisible();
+});
