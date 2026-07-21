@@ -84,7 +84,7 @@ describe('buildPricingWorkbook', () => {
     expect(sheet.getCell('F3').type).toBe(ExcelJS.ValueType.Number);
   });
 
-  it('exports all 20 persisted pricing tiers with whole-CNY display formats', async () => {
+  it('displays all tier monetary values as integers without rounding stored precision', async () => {
     const workbook = await loadExportedWorkbook();
     const sheet = workbook.getWorksheet('人数档盈亏')!;
     const persisted = FIXTURE_EXPORT_INPUT.version.results;
@@ -102,9 +102,13 @@ describe('buildPricingWorkbook', () => {
     expect(sheet.getCell('A21').value).toBe(20);
     expect(sheet.getCell('B2').value).toBe(persisted.tiers[0]!.totalCost);
     expect(sheet.getCell('E21').value).toBe(persisted.tiers[19]!.profit);
-    expect(sheet.getCell('C3').type).toBe(ExcelJS.ValueType.Number);
-    for (const column of ['B', 'C', 'D', 'E']) {
-      expect(sheet.getCell(`${column}3`).numFmt).toBe('¥#,##0;[Red]-¥#,##0');
+    expect(sheet.getCell('C8').type).toBe(ExcelJS.ValueType.Number);
+    expect(sheet.getCell('C8').value).toBe(persisted.tiers[6]!.unitCost);
+    expect(sheet.getCell('C8').value).not.toBe(Math.round(persisted.tiers[6]!.unitCost));
+    for (let row = 2; row <= 21; row += 1) {
+      for (const column of ['B', 'C', 'D', 'E']) {
+        expect(sheet.getCell(`${column}${row}`).numFmt).toBe('#,##0;[Red]-#,##0');
+      }
     }
   });
 
@@ -124,7 +128,7 @@ describe('buildPricingWorkbook', () => {
     }
   });
 
-  it('exports every platform and snapshot currency as numeric two-decimal quotes', async () => {
+  it('displays every CNY and foreign-currency quote to two decimals without rounding stored precision', async () => {
     const workbook = await loadExportedWorkbook();
     const sheet = workbook.getWorksheet('多平台多币种报价')!;
     const persisted = FIXTURE_EXPORT_INPUT.version.results.platforms[1]!;
@@ -142,10 +146,14 @@ describe('buildPricingWorkbook', () => {
     expect(sheet.getCell('B3').value).toBe(0.18);
     expect(sheet.getCell('B3').numFmt).toBe('0.00%');
     expect(sheet.getCell('C3').value).toBe(persisted.cnyPrice);
-    expect(sheet.getCell('C3').numFmt).toBe('¥#,##0.00;[Red]-¥#,##0.00');
+    expect(sheet.getCell('C3').value).not.toBe(Number(persisted.cnyPrice.toFixed(2)));
     expect(sheet.getCell('D3').value).toBe(persisted.currencyPrices.USD);
-    expect(sheet.getCell('D3').numFmt).toBe('#,##0.00;[Red]-#,##0.00');
     expect(sheet.getCell('F3').type).toBe(ExcelJS.ValueType.Number);
+    for (let row = 2; row <= 3; row += 1) {
+      for (const column of ['C', 'D', 'E', 'F']) {
+        expect(sheet.getCell(`${column}${row}`).numFmt).toBe('#,##0.00;[Red]-#,##0.00');
+      }
+    }
   });
 
   it('exports persisted pricing parameters as typed values', async () => {
