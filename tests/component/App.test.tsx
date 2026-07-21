@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
@@ -102,6 +102,41 @@ it('只让最后一次选择的历史版本写入草稿、产品和提示', asyn
 
   fireEvent.click(screen.getByRole('button', { name: '保存当前草稿' }));
   await waitFor(() => expect(listSpy).toHaveBeenLastCalledWith(productB.id));
+});
+
+it('丢弃旧产品的保存准备响应，并把对话框版本号和提交目标绑定到当前产品', async () => {
+  await db.delete();
+  await db.open();
+  const productA = await productRepository.create({ code: 'SAVE-A', name: '保存产品 A', tags: [] });
+  const productB = await productRepository.create({ code: 'SAVE-B', name: '保存产品 B', tags: [] });
+  const input = createRaceDraft(12);
+  const versionA = await versionRepository.saveSnapshot(productA.id, 'A1', input, calculatePricing(input));
+  const versionB = await versionRepository.saveSnapshot(productB.id, 'B1', input, calculatePricing(input));
+  const delayedA = deferred<typeof versionA[]>();
+  const aVersions = Array.from({ length: 9 }, (_, index) => ({ ...versionA, id: `a-${index + 1}`, versionNumber: index + 1 }));
+  const list = vi.fn((productId: string) => productId === productA.id ? delayedA.promise : Promise.resolve([versionB]));
+  const saveSnapshot = vi.fn(async (productId: string, name: string, inputs: PricingInput, results: ReturnType<typeof calculatePricing>, description = '') => ({ ...versionB, id: 'saved-b2', productId, name, inputs, results, description, versionNumber: 2 }));
+  const versionStore = { ...versionRepository, list, saveSnapshot };
+
+  render(<App versionStore={versionStore} />);
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  fireEvent.click(within((await screen.findByText('保存产品 A')).closest('article')!).getByRole('button', { name: '继续核价' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存当前草稿' }));
+  expect(screen.getByRole('button', { name: '正在准备保存…' })).toBeDisabled();
+
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  fireEvent.click(within((await screen.findByText('保存产品 B')).closest('article')!).getByRole('button', { name: '继续核价' }));
+  await act(async () => { delayedA.resolve(aVersions); await delayedA.promise; });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '保存当前草稿' }));
+  expect(await screen.findByRole('dialog', { name: '保存为 V2' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('版本名称'), { target: { value: 'B2 主动保存' } });
+  fireEvent.click(screen.getByRole('button', { name: '确认保存' }));
+  await waitFor(() => expect(saveSnapshot).toHaveBeenCalledTimes(1));
+  expect(saveSnapshot.mock.calls[0]?.[0]).toBe(productB.id);
+  expect(saveSnapshot.mock.calls[0]?.[1]).toBe('B2 主动保存');
+  expect(screen.queryByText('保存为 V10')).not.toBeInTheDocument();
 });
 
 function createRaceDraft(capacity: number): PricingInput {

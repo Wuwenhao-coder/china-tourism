@@ -25,13 +25,26 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
   const [preserveLoadedDraft, setPreserveLoadedDraft] = useState(false);
   const [activeProductId, setActiveProductId] = useState<string>();
   const [detailProductId, setDetailProductId] = useState<string>();
-  const [nextVersion, setNextVersion] = useState<number>();
+  const [saveDialog, setSaveDialog] = useState<{ productId: string; nextVersion: number }>();
+  const [preparingSave, setPreparingSave] = useState(false);
   const [notice, setNotice] = useState('');
   const [operationError, setOperationError] = useState<{ message: string; retry: () => Promise<void> }>();
   const [openingVersionId, setOpeningVersionId] = useState<string>();
   const openRequestId = useRef(0);
+  const savePrepareRequestId = useRef(0);
+  const pageRef = useRef(page);
+  const activeProductIdRef = useRef(activeProductId);
+  pageRef.current = page;
+  activeProductIdRef.current = activeProductId;
+
+  const invalidateSavePreparation = () => {
+    savePrepareRequestId.current += 1;
+    setPreparingSave(false);
+    setSaveDialog(undefined);
+  };
 
   const openDraftFromVersion = async (versionId: string) => {
+    invalidateSavePreparation();
     const requestId = ++openRequestId.current;
     setOpeningVersionId(versionId);
     try {
@@ -54,34 +67,45 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
   };
 
   const navigate = (nextPage: Page) => {
+    invalidateSavePreparation();
     openRequestId.current += 1;
     setOpeningVersionId(undefined);
     setPage(nextPage);
   };
 
   const prepareSave = async () => {
-    if (!activeProductId) {
+    const productId = activeProductId;
+    const requestId = ++savePrepareRequestId.current;
+    setSaveDialog(undefined);
+    if (!productId) {
+      setPreparingSave(false);
       setNotice('请先在产品库新建或选择产品，当前草稿会保留。');
-      setPage('products');
+      navigate('products');
       return;
     }
+    setPreparingSave(true);
     try {
-      const versions = await versionStore.list(activeProductId);
-      setNextVersion((versions.at(-1)?.versionNumber ?? 0) + 1);
+      const versions = await versionStore.list(productId);
+      if (requestId !== savePrepareRequestId.current || pageRef.current !== 'workbench' || activeProductIdRef.current !== productId) return;
+      setSaveDialog({ productId, nextVersion: (versions.at(-1)?.versionNumber ?? 0) + 1 });
       setOperationError(undefined);
     } catch (caught) {
+      if (requestId !== savePrepareRequestId.current) return;
       setOperationError({ message: `读取下一版本号失败：${messageOf(caught)}`, retry: prepareSave });
+    } finally {
+      if (requestId === savePrepareRequestId.current) setPreparingSave(false);
     }
   };
 
   const saveCurrentDraftAsVersion = async (productId: string, name: string, description: string) => {
     const result = calculatePricing(draft);
     const saved = await versionStore.saveSnapshot(productId, name, draft, result, description);
-    setNextVersion(undefined);
+    setSaveDialog(undefined);
     setNotice(`V${saved.versionNumber} 已保存`);
   };
 
   const useProduct = (productId: string) => {
+    invalidateSavePreparation();
     setActiveProductId(productId);
     setPreserveLoadedDraft(true);
     setDraftRevision((current) => current + 1);
@@ -91,7 +115,7 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
 
   return (
     <div className="app-shell">
-      <aside className="side-nav" inert={nextVersion !== undefined} aria-hidden={nextVersion !== undefined ? true : undefined}>
+      <aside className="side-nav" inert={saveDialog !== undefined} aria-hidden={saveDialog !== undefined ? true : undefined}>
         <div className="brand"><span>乐达</span><strong>入境游核价</strong></div>
         <nav aria-label="主导航">
           <button className={page === 'workbench' ? 'active' : ''} aria-current={page === 'workbench' ? 'page' : undefined} onClick={() => navigate('workbench')}>核价工作台</button>
@@ -101,7 +125,7 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
         <p className="side-note">报价数据保存在本机，适合日常快速核价。</p>
       </aside>
       <main>
-        <div className="app-content" inert={nextVersion !== undefined} aria-hidden={nextVersion !== undefined ? true : undefined}>
+        <div className="app-content" inert={saveDialog !== undefined} aria-hidden={saveDialog !== undefined ? true : undefined}>
           {notice && <div className="notice app-notice" role="status">{notice}<button type="button" aria-label="关闭提示" onClick={() => setNotice('')}>×</button></div>}
           {operationError && <div className="load-error" role="alert"><span>{operationError.message}</span><button type="button" onClick={() => void operationError.retry()}>重试</button></div>}
           {page === 'workbench' && (
@@ -110,14 +134,14 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
               draft={draft}
               setDraft={setDraft}
               preserveLoadedDraft={preserveLoadedDraft}
-              headerActions={<button className="primary-button" type="button" onClick={() => void prepareSave()}>保存当前草稿</button>}
+              headerActions={<button className="primary-button" type="button" disabled={preparingSave} onClick={() => void prepareSave()}>{preparingSave ? '正在准备保存…' : '保存当前草稿'}</button>}
             />
           )}
           {page === 'products' && <ProductLibraryPage onOpenProduct={(productId) => { setDetailProductId(productId); navigate('product-detail'); }} onUseProduct={useProduct} />}
           {page === 'product-detail' && detailProductId && <ProductDetailPage productId={detailProductId} openingVersionId={openingVersionId} onBack={() => navigate('products')} onOpenDraftFromVersion={(versionId) => void openDraftFromVersion(versionId)} />}
           {page === 'settings' && <SettingsPage />}
         </div>
-        {nextVersion !== undefined && activeProductId && <SaveVersionDialog nextVersion={nextVersion} onCancel={() => setNextVersion(undefined)} onSave={(name, description) => saveCurrentDraftAsVersion(activeProductId, name, description)} />}
+        {saveDialog && <SaveVersionDialog nextVersion={saveDialog.nextVersion} onCancel={() => setSaveDialog(undefined)} onSave={(name, description) => saveCurrentDraftAsVersion(saveDialog.productId, name, description)} />}
       </main>
     </div>
   );
