@@ -7,6 +7,7 @@ import {
   planPackageHeaderSchema,
   tourPlanPackageSchema
 } from '../library/schemas';
+import { assertPlanPackageTextSize } from './planPackageSize';
 
 export const PLAN_PACKAGE_V1_RESULT_TOLERANCE = 1e-8;
 
@@ -24,17 +25,19 @@ export interface ImportedPlanPackage {
 }
 
 export function encodePlanPackage(value: TourPlanPackage): string {
-  return JSON.stringify({
+  const text = JSON.stringify({
     format: value.format,
     formatVersion: value.formatVersion,
     exportedAt: value.exportedAt,
     product: value.product,
     versions: value.versions
   }, null, 2);
+  assertPlanPackageTextSize(text);
+  return text;
 }
 
 export function decodePlanPackage(text: string): TourPlanPackage {
-  assertPlanPackageTextLength(text);
+  assertPlanPackageTextSize(text);
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -70,9 +73,7 @@ export function validatePlanPackageValue(raw: unknown): TourPlanPackage {
 }
 
 export function assertPlanPackageTextLength(text: string) {
-  if (text.length > PLAN_PACKAGE_V1_LIMITS.maxTextCharacters) {
-    throw new Error('文件过大或内容异常');
-  }
+  assertPlanPackageTextSize(text);
 }
 
 export async function exportPlanPackage(productId: string, versionIds?: string[]): Promise<string> {
@@ -98,7 +99,6 @@ export async function exportPlanPackage(productId: string, versionIds?: string[]
     versions
   });
   const text = encodePlanPackage(value);
-  assertPlanPackageTextLength(text);
   return text;
 }
 
@@ -125,7 +125,7 @@ export async function importPlanPackage(text: string): Promise<ImportedPlanPacka
     }));
 
     const derived = validatePlanPackageValue({ ...source, product, versions });
-    assertPlanPackageTextLength(encodePlanPackage(derived));
+    encodePlanPackage(derived);
     await db.products.add(product);
     for (const version of versions) {
       await db.pricingVersions.add(version);

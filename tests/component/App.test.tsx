@@ -91,6 +91,35 @@ it('does not start a download when a legacy snapshot fails export validation', a
   expect(document.querySelector('a[download]')).not.toBeInTheDocument();
 });
 
+it('does not start a download when a legacy snapshot exceeds the UTF-8 byte limit', async () => {
+  await db.delete();
+  await db.open();
+  const product = await productRepository.create({ code: 'DOWNLOAD-UTF8', name: '多字节历史方案', tags: [] });
+  const input = createMultibyteOversizedDraft();
+  await db.pricingVersions.add({
+    id: 'legacy-utf8-version',
+    productId: product.id,
+    versionNumber: 1,
+    name: '多字节历史版本',
+    description: '',
+    createdAt: new Date().toISOString(),
+    schemaVersion: 1,
+    inputs: input,
+    results: calculatePricing(input)
+  });
+  const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click');
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:should-not-exist') });
+
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  fireEvent.click(within((await screen.findByText('多字节历史方案')).closest('article')!).getByRole('button', { name: '查看版本' }));
+  fireEvent.click(await screen.findByRole('button', { name: '导出方案' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('导出方案失败：文件过大或内容异常');
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  expect(clickDownload).not.toHaveBeenCalled();
+});
+
 it('releases the Blob URL and temporary anchor when the browser download click fails', async () => {
   await db.delete();
   await db.open();
@@ -286,6 +315,16 @@ function createRaceDraft(capacity: number): PricingInput {
     costs: [],
     platforms: [{ id: 'direct', name: '直销', feeRate: 0 }],
     currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }]
+  };
+}
+
+function createMultibyteOversizedDraft(): PricingInput {
+  return {
+    ...createRaceDraft(3),
+    customMaxSellable: 1,
+    benchmarkPax: 1,
+    platforms: Array.from({ length: 50 }, (_, index) => ({ id: `platform-${index}`, name: `平台${index}`, feeRate: index / 1_000 })),
+    currencies: Array.from({ length: 50 }, (_, index) => ({ code: `${'币'.repeat(720)}${index}`, symbol: '¥', cnyPerUnit: index + 1 }))
   };
 }
 

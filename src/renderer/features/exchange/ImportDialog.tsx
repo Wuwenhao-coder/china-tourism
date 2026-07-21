@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { importPlanPackage, type ImportedPlanPackage } from '../../domain/exchange/planPackage';
-import { PLAN_PACKAGE_V1_LIMITS } from '../../domain/library/schemas';
+import { isPlanPackageFileByteLengthAllowed } from '../../domain/exchange/planPackageSize';
 
 interface ImportDialogProps {
   onImport?(text: string): Promise<ImportedPlanPackage>;
@@ -20,7 +20,7 @@ export function ImportDialog({ onImport = importPlanPackage, onImported, onCance
       if (!file) setError('请选择要导入的 JSON 方案文件');
       return;
     }
-    if (file.size > PLAN_PACKAGE_V1_LIMITS.maxFileBytes) {
+    if (!isPlanPackageFileByteLengthAllowed(file.size)) {
       setError('文件过大或内容异常');
       return;
     }

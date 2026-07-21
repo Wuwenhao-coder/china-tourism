@@ -1,10 +1,21 @@
+import 'fake-indexeddb/auto';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ImportDialog } from '../../src/renderer/features/exchange/ImportDialog';
 import { PLAN_PACKAGE_V1_LIMITS } from '../../src/renderer/domain/library/schemas';
+import { db } from '../../src/renderer/db/database';
+import { decodePlanPackage, exportPlanPackage, type TourPlanPackage } from '../../src/renderer/domain/exchange/planPackage';
 
-afterEach(() => vi.restoreAllMocks());
+beforeEach(async () => {
+  await db.delete();
+  await db.open();
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await db.delete();
+});
 
 it('reads a local JSON package and reports the imported product', async () => {
   const onImport = vi.fn(async (text: string) => ({
@@ -51,6 +62,40 @@ it('rejects an oversized file before FileReader starts', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('文件过大或内容异常');
   expect(read).not.toHaveBeenCalled();
   expect(onImport).not.toHaveBeenCalled();
+});
+
+it('reads an exactly byte-limited package containing multibyte text and round-trips it', async () => {
+  const source: TourPlanPackage = {
+    format: 'china-tourism-plan',
+    formatVersion: 1,
+    exportedAt: '2026-07-21T00:00:00.000Z',
+    product: {
+      id: 'boundary-product',
+      code: 'BOUNDARY-UTF8',
+      name: '刚好允许的多字节方案',
+      tags: ['中文'],
+      archivedAt: null,
+      createdAt: '2026-07-21T00:00:00.000Z',
+      updatedAt: '2026-07-21T00:00:00.000Z'
+    },
+    versions: []
+  };
+  const compact = JSON.stringify(source);
+  const compactBytes = new TextEncoder().encode(compact).byteLength;
+  const text = `${compact}${' '.repeat(PLAN_PACKAGE_V1_LIMITS.maxFileBytes - compactBytes)}`;
+  const file = new File([text], 'boundary.json', { type: 'application/json' });
+  const onImported = vi.fn();
+  render(<ImportDialog onImported={onImported} onCancel={() => undefined} />);
+
+  expect(file.size).toBe(PLAN_PACKAGE_V1_LIMITS.maxFileBytes);
+  fireEvent.change(screen.getByLabelText('选择方案文件'), { target: { files: [file] } });
+  fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
+
+  await waitFor(() => expect(onImported).toHaveBeenCalledOnce(), { timeout: 10_000 });
+  const imported = onImported.mock.calls[0]![0];
+  expect(await db.products.get(imported.product.id)).toEqual(imported.product);
+  const reExported = await exportPlanPackage(imported.product.id);
+  expect(decodePlanPackage(reExported).product).toEqual(imported.product);
 });
 
 it('submits only once while import is pending and locks file replacement and cancel', async () => {

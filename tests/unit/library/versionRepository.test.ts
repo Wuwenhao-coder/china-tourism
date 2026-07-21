@@ -41,6 +41,26 @@ function createPricingResult(): PricingResult {
   return calculatePricing(createPricingInput());
 }
 
+function createMultibyteOversizedInput(): PricingInput {
+  return {
+    ...createPricingInput(),
+    capacity: 3,
+    customMaxSellable: 1,
+    benchmarkPax: 1,
+    costs: [],
+    platforms: Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxPlatformsPerVersion }, (_, index) => ({
+      id: `platform-${index}`,
+      name: `平台${index}`,
+      feeRate: index / 1_000
+    })),
+    currencies: Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxCurrenciesPerVersion }, (_, index) => ({
+      code: `${'币'.repeat(720)}${index}`,
+      symbol: '¥',
+      cnyPerUnit: index + 1
+    }))
+  };
+}
+
 beforeEach(async () => {
   await db.delete();
   await db.open();
@@ -72,6 +92,16 @@ describe('product and pricing version repositories', () => {
     const results = calculatePricing(inputs);
 
     await expect(versionRepository.saveSnapshot(product.id, '超限版本', inputs, results)).rejects.toThrow('文件过大或内容异常');
+
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it('rejects saving a snapshot whose UTF-8 bytes exceed the shared file limit', async () => {
+    const product = await productRepository.create({ code: 'UTF8-LIMIT', name: '多字节大小限制', tags: [] });
+    const inputs = createMultibyteOversizedInput();
+    const results = calculatePricing(inputs);
+
+    await expect(versionRepository.saveSnapshot(product.id, '超限多字节版本', inputs, results)).rejects.toThrow('文件过大或内容异常');
 
     expect(await db.pricingVersions.count()).toBe(0);
   });

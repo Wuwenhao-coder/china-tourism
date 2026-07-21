@@ -62,6 +62,34 @@ function withTwoVersions(): TourPlanPackage {
   return source;
 }
 
+function multibyteOversizedPackage(): TourPlanPackage {
+  const source = planPackage();
+  const inputs: PricingInput = {
+    ...pricingInput(),
+    capacity: 3,
+    customMaxSellable: 1,
+    benchmarkPax: 1,
+    costs: [],
+    platforms: Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxPlatformsPerVersion }, (_, index) => ({
+      id: `platform-${index}`,
+      name: `平台${index}`,
+      feeRate: index / 1_000
+    })),
+    currencies: Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxCurrenciesPerVersion }, (_, index) => ({
+      code: `${'币'.repeat(720)}${index}`,
+      symbol: '¥',
+      cnyPerUnit: index + 1
+    }))
+  };
+  source.versions[0]!.inputs = inputs;
+  source.versions[0]!.results = calculatePricing(inputs);
+  return source;
+}
+
+function unsafeEncode(value: TourPlanPackage): string {
+  return JSON.stringify(value, null, 2);
+}
+
 beforeEach(async () => {
   await db.delete();
   await db.open();
@@ -107,6 +135,19 @@ describe('versioned product plan packages', () => {
 
   it('rejects text beyond the versioned character limit before parsing or writing', async () => {
     await expect(importPlanPackage(' '.repeat(PLAN_PACKAGE_V1_LIMITS.maxTextCharacters + 1))).rejects.toThrow('文件过大或内容异常');
+    expect(await db.products.count()).toBe(0);
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it('rejects a multibyte package over the UTF-8 byte limit across encode, decode and import', async () => {
+    const source = multibyteOversizedPackage();
+    const text = unsafeEncode(source);
+
+    expect(text.length).toBeLessThanOrEqual(PLAN_PACKAGE_V1_LIMITS.maxTextCharacters);
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(PLAN_PACKAGE_V1_LIMITS.maxFileBytes);
+    expect(() => encodePlanPackage(source)).toThrow('文件过大或内容异常');
+    expect(() => decodePlanPackage(text)).toThrow('文件过大或内容异常');
+    await expect(importPlanPackage(text)).rejects.toThrow('文件过大或内容异常');
     expect(await db.products.count()).toBe(0);
     expect(await db.pricingVersions.count()).toBe(0);
   });
@@ -247,6 +288,14 @@ describe('versioned product plan packages', () => {
       inputs,
       results: calculatePricing(inputs)
     });
+
+    await expect(exportPlanPackage(product.id)).rejects.toThrow('文件过大或内容异常');
+  });
+
+  it('rejects exporting a legacy snapshot whose UTF-8 bytes exceed the shared file limit', async () => {
+    const source = multibyteOversizedPackage();
+    const product = await productRepository.create({ code: 'LEGACY-UTF8', name: '多字节遗留产品', tags: [] });
+    await db.pricingVersions.add({ ...source.versions[0]!, id: 'legacy-utf8-version', productId: product.id });
 
     await expect(exportPlanPackage(product.id)).rejects.toThrow('文件过大或内容异常');
   });

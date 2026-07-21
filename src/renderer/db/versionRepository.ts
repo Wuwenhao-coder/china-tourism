@@ -2,7 +2,7 @@ import { db } from './database';
 import type { PricingInput, PricingResult } from '../domain/pricing/calculator';
 import type { PricingVersionRecord } from '../domain/library/types';
 import { PLAN_PACKAGE_V1_LIMITS } from '../domain/library/schemas';
-import { assertPlanPackageTextLength, encodePlanPackage, validatePlanPackageValue } from '../domain/exchange/planPackage';
+import { encodePlanPackage, validatePlanPackageValue } from '../domain/exchange/planPackage';
 
 async function saveSnapshot(
   productId: string,
@@ -39,7 +39,7 @@ async function saveSnapshot(
       product,
       versions: [...existing, record]
     });
-    assertPlanPackageTextLength(encodePlanPackage(packageValue));
+    encodePlanPackage(packageValue);
 
     await db.pricingVersions.add(record);
     await db.products.update(productId, { updatedAt: record.createdAt });
