@@ -3,7 +3,7 @@ import { masterDataRepository } from '../../db/masterDataRepository';
 import type { CostTemplateRecord, CurrencyRecord, PlatformRecord, VehicleRecord } from '../../db/database';
 import type { Season } from '../../domain/pricing/types';
 import { CostEditor } from './CostEditor';
-import { createDefaultDraft, usePricingDraft } from './usePricingDraft';
+import { createDefaultDraft, usePricingDraft, type PricingDraft } from './usePricingDraft';
 
 interface WorkbenchRepository {
   listVehicles(): PromiseLike<VehicleRecord[]>;
@@ -12,7 +12,10 @@ interface WorkbenchRepository {
   listCurrencies(): PromiseLike<CurrencyRecord[]>;
 }
 
-interface WorkbenchPageProps { repository?: WorkbenchRepository }
+interface WorkbenchPageProps {
+  repository?: WorkbenchRepository;
+  onDraftChange?(draft: PricingDraft): void;
+}
 type PricingModeKind = 'markup' | 'fixed';
 type LoadSource = 'vehicles' | 'costs' | 'platforms' | 'currencies';
 
@@ -20,8 +23,9 @@ const seasons: Array<{ value: Season; label: string }> = [
   { value: 'low', label: '淡季' }, { value: 'peak', label: '旺季' }, { value: 'superPeak', label: '超旺季' }
 ];
 const sourceLabels: Record<LoadSource, string> = { vehicles: '车型', costs: '成本项目', platforms: '平台费率', currencies: '币种汇率' };
+const allSources: LoadSource[] = ['vehicles', 'costs', 'platforms', 'currencies'];
 
-export function WorkbenchPage({ repository = masterDataRepository }: WorkbenchPageProps) {
+export function WorkbenchPage({ repository = masterDataRepository, onDraftChange }: WorkbenchPageProps) {
   const { draft, setDraft, calculationError } = usePricingDraft(createDefaultDraft());
   const [vehicles, setVehicles] = useState<VehicleRecord[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
@@ -35,29 +39,34 @@ export function WorkbenchPage({ repository = masterDataRepository }: WorkbenchPa
   const [loading, setLoading] = useState(true);
   const [loadErrors, setLoadErrors] = useState<Partial<Record<LoadSource, string>>>({});
 
-  const loadMasterData = useCallback(async () => {
+  const loadMasterData = useCallback(async (sources: LoadSource[]) => {
     setLoading(true);
-    const results = await Promise.all([
-      settle(() => repository.listVehicles()), settle(() => repository.listCostTemplates()),
-      settle(() => repository.listPlatforms()), settle(() => repository.listCurrencies())
+    const [vehicleResult, costResult, platformResult, currencyResult] = await Promise.all([
+      sources.includes('vehicles') ? settle(() => repository.listVehicles()) : null,
+      sources.includes('costs') ? settle(() => repository.listCostTemplates()) : null,
+      sources.includes('platforms') ? settle(() => repository.listPlatforms()) : null,
+      sources.includes('currencies') ? settle(() => repository.listCurrencies()) : null
     ]);
-    const [vehicleResult, costResult, platformResult, currencyResult] = results;
-    const nextErrors: Partial<Record<LoadSource, string>> = {};
-    if (vehicleResult.ok) setVehicles(vehicleResult.value.filter((item) => item.enabled)); else nextErrors.vehicles = vehicleResult.message;
+    if (vehicleResult?.ok) setVehicles(vehicleResult.value.filter((item) => item.enabled));
     setDraft((current) => ({
       ...current,
-      costs: costResult.ok ? costResult.value.filter((item) => item.enabled).map(templateToCost) : current.costs,
-      platforms: platformResult.ok ? platformResult.value.filter((item) => item.enabled).map(({ id, name, feeRate }) => ({ id, name, feeRate })) : current.platforms,
-      currencies: currencyResult.ok ? currencyResult.value.filter((item) => item.enabled).map(({ code, symbol, cnyPerUnit }) => ({ code, symbol, cnyPerUnit })) : current.currencies
+      costs: costResult?.ok ? addMissingCostTemplates(current.costs, costResult.value) : current.costs,
+      platforms: platformResult?.ok ? platformResult.value.filter((item) => item.enabled).map(({ id, name, feeRate }) => ({ id, name, feeRate })) : current.platforms,
+      currencies: currencyResult?.ok ? currencyResult.value.filter((item) => item.enabled).map(({ code, symbol, cnyPerUnit }) => ({ code, symbol, cnyPerUnit })) : current.currencies
     }));
-    if (!costResult.ok) nextErrors.costs = costResult.message;
-    if (!platformResult.ok) nextErrors.platforms = platformResult.message;
-    if (!currencyResult.ok) nextErrors.currencies = currencyResult.message;
-    setLoadErrors(nextErrors);
+    setLoadErrors((current) => {
+      const next = { ...current };
+      updateLoadError(next, 'vehicles', vehicleResult);
+      updateLoadError(next, 'costs', costResult);
+      updateLoadError(next, 'platforms', platformResult);
+      updateLoadError(next, 'currencies', currencyResult);
+      return next;
+    });
     setLoading(false);
   }, [repository, setDraft]);
 
-  useEffect(() => { void loadMasterData(); }, [loadMasterData]);
+  useEffect(() => { void loadMasterData(allSources); }, [loadMasterData]);
+  useEffect(() => { onDraftChange?.(draft); }, [draft, onDraftChange]);
 
   const maxSellable = draft.customMaxSellable ?? draft.capacity - 2;
   const selectedVehicle = vehicles.find((vehicle) => vehicle.id === selectedVehicleId);
@@ -117,7 +126,7 @@ export function WorkbenchPage({ repository = masterDataRepository }: WorkbenchPa
     <section className="page workbench-page">
       <header className="page-header"><div><p className="eyebrow">报价准备</p><h1>核价工作台</h1><p>先确认人数和成本，再选择定价方式。输入有误时会在当前字段提示。</p></div></header>
       {loading && <p className="loading-notice" role="status">正在加载基础资料…</p>}
-      {Object.keys(loadErrors).length > 0 && <div className="load-error" role="alert"><strong>{Object.keys(loadErrors).length === 4 ? '基础资料加载失败' : '部分基础资料加载失败'}</strong>{(Object.keys(loadErrors) as LoadSource[]).map((source) => <span key={source}>{sourceLabels[source]}加载失败</span>)}<button type="button" onClick={() => void loadMasterData()}>重试加载</button></div>}
+      {Object.keys(loadErrors).length > 0 && <div className="load-error" role="alert"><strong>{Object.keys(loadErrors).length === 4 ? '基础资料加载失败' : '部分基础资料加载失败'}</strong>{(Object.keys(loadErrors) as LoadSource[]).map((source) => <span key={source}>{sourceLabels[source]}加载失败</span>)}<button type="button" onClick={() => void loadMasterData(Object.keys(loadErrors) as LoadSource[])}>重试加载</button></div>}
       {calculationError && <p className="field-error calculation-error" role="alert">核价计算暂不可用：{calculationError}</p>}
 
       <div className="card form-section">
@@ -145,6 +154,21 @@ export function WorkbenchPage({ repository = masterDataRepository }: WorkbenchPa
 
 function templateToCost(template: CostTemplateRecord) {
   return { id: template.id, name: template.name, billingRule: template.defaultRule, quantity: 1, prices: { low: 0, peak: 0, superPeak: 0 } };
+}
+
+function addMissingCostTemplates(current: PricingDraft['costs'], templates: CostTemplateRecord[]): PricingDraft['costs'] {
+  const existingIds = new Set(current.map((item) => item.id));
+  return [...current, ...templates.filter((template) => template.enabled && !existingIds.has(template.id)).map(templateToCost)];
+}
+
+function updateLoadError(
+  errors: Partial<Record<LoadSource, string>>,
+  source: LoadSource,
+  result: { ok: true; value: unknown } | { ok: false; message: string } | null
+) {
+  if (!result) return;
+  if (result.ok) delete errors[source];
+  else errors[source] = result.message;
 }
 
 async function settle<T>(load: () => PromiseLike<T>): Promise<{ ok: true; value: T } | { ok: false; message: string }> {

@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
 import type { VehicleRecord } from '../../src/renderer/db/database';
 import { WorkbenchPage } from '../../src/renderer/features/workbench/WorkbenchPage';
+import type { PricingDraft } from '../../src/renderer/features/workbench/usePricingDraft';
 
 const vehicles: VehicleRecord[] = [
   { id: 'bus-22', name: '22座中巴', capacity: 22, prices: { low: 1600, peak: 1800, superPeak: 2200 }, enabled: true },
@@ -153,4 +154,45 @@ it('surfaces calculation errors from loaded master data', async () => {
   };
   render(<WorkbenchPage repository={invalidRepository} />);
   expect(await screen.findByText(/核价计算暂不可用/)).toBeVisible();
+});
+
+it('retries only failed non-cost sources and preserves every edited or added draft cost', async () => {
+  const retryingRepository = {
+    listVehicles: vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(vehicles),
+    listCostTemplates: vi.fn(async () => [{ id: 'guide', name: '导游费', defaultRule: 'fixed' as const, enabled: true }]),
+    listPlatforms: vi.fn(async () => [{ id: 'direct', name: '直销', feeRate: 0, enabled: true }]),
+    listCurrencies: vi.fn(async () => [{ code: 'CNY', name: '人民币', symbol: '¥', cnyPerUnit: 1, enabled: true }])
+  };
+  let latestDraft: PricingDraft | undefined;
+
+  render(<WorkbenchPage repository={retryingRepository} onDraftChange={(draft) => { latestDraft = draft; }} />);
+  expect(await screen.findByText('车型加载失败')).toBeVisible();
+
+  fireEvent.change(screen.getByLabelText('导游费计费方式'), { target: { value: 'perTraveler' } });
+  fireEvent.change(screen.getByLabelText('导游费数量'), { target: { value: '2' } });
+  fireEvent.change(screen.getByLabelText('导游费淡季单价'), { target: { value: '100' } });
+  fireEvent.change(screen.getByLabelText('导游费旺季单价'), { target: { value: '200' } });
+  fireEvent.change(screen.getByLabelText('导游费超旺季单价'), { target: { value: '300' } });
+  fireEvent.click(screen.getByRole('button', { name: '新增成本项目' }));
+  fireEvent.change(screen.getByDisplayValue('新成本项目'), { target: { value: '自定义体验费' } });
+  fireEvent.change(screen.getByLabelText('自定义体验费数量'), { target: { value: '3' } });
+  fireEvent.change(screen.getByLabelText('自定义体验费淡季单价'), { target: { value: '40' } });
+  fireEvent.change(screen.getByLabelText('自定义体验费旺季单价'), { target: { value: '50' } });
+  fireEvent.change(screen.getByLabelText('自定义体验费超旺季单价'), { target: { value: '60' } });
+
+  fireEvent.click(screen.getByRole('button', { name: '重试加载' }));
+  await waitFor(() => expect(screen.getByLabelText('选择车型')).toHaveTextContent('22座中巴'));
+
+  expect(retryingRepository.listVehicles).toHaveBeenCalledTimes(2);
+  expect(retryingRepository.listCostTemplates).toHaveBeenCalledTimes(1);
+  expect(retryingRepository.listPlatforms).toHaveBeenCalledTimes(1);
+  expect(retryingRepository.listCurrencies).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('导游费数量')).toHaveValue('2');
+  expect(screen.getByLabelText('导游费旺季单价')).toHaveValue('200');
+  expect(screen.getByLabelText('自定义体验费数量')).toHaveValue('3');
+  expect(screen.getByLabelText('自定义体验费超旺季单价')).toHaveValue('60');
+  expect(latestDraft?.costs).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'guide', billingRule: 'perTraveler', quantity: 2, prices: { low: 100, peak: 200, superPeak: 300 } }),
+    expect.objectContaining({ name: '自定义体验费', quantity: 3, prices: { low: 40, peak: 50, superPeak: 60 } })
+  ]));
 });
