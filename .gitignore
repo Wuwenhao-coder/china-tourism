@@ -1,0 +1,8 @@
+# Local visual brainstorming files
+.superpowers/
+
+# Local GitHub device-authentication logs
+.github-auth/
+
+# Local agent configuration
+.agents/
