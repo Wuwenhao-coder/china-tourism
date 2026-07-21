@@ -26,25 +26,23 @@ export const productRepository = {
   },
   list: (archived: boolean) =>
     db.products.filter((product) => (archived ? product.archivedAt !== null : product.archivedAt === null)).sortBy('updatedAt'),
-  async archive(id: string) {
-    const updated = await db.products.update(id, {
-      archivedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    });
-    if (updated === 0) {
-      throw new Error('产品不存在');
-    }
-  },
-  async restore(id: string) {
-    const updated = await db.products.update(id, {
-      archivedAt: null,
-      updatedAt: new Date().toISOString()
-    });
-    if (updated === 0) {
-      throw new Error('产品不存在');
-    }
-  }
+  archive: archiveProduct,
+  restore: restoreProduct
 };
+
+export async function archiveProduct(id: string) {
+  const now = new Date().toISOString();
+  const updated = await db.products.update(id, { archivedAt: now, updatedAt: now });
+  if (updated === 0) throw new Error('产品不存在');
+}
+
+export async function restoreProduct(id: string) {
+  const updated = await db.products.update(id, {
+    archivedAt: null,
+    updatedAt: new Date().toISOString()
+  });
+  if (updated === 0) throw new Error('产品不存在');
+}
 
 function assertTextLength(label: string, value: string) {
   if (value.length > PLAN_PACKAGE_V1_LIMITS.maxStringLength) {

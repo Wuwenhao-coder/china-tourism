@@ -1,0 +1,181 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db } from '../../../src/renderer/db/database';
+import { calculatePricing, type PricingInput } from '../../../src/renderer/domain/pricing/calculator';
+import {
+  createFullBackup,
+  inspectFullBackup,
+  restoreFullBackup
+} from '../../../src/renderer/domain/exchange/fullBackup';
+
+const input: PricingInput = {
+  capacity: 12,
+  customMaxSellable: 10,
+  season: 'peak',
+  benchmarkPax: 8,
+  pricingMode: { kind: 'markup', rate: 0.2 },
+  costs: [{ id: 'coach', name: '车辆费', billingRule: 'fixed', quantity: 1, prices: { low: 1600, peak: 1800, superPeak: 2200 } }],
+  platforms: [{ id: 'ota', name: 'OTA', feeRate: 0.12 }],
+  currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }]
+};
+
+const product = {
+  id: 'product-1',
+  code: 'SH-001',
+  name: '上海一日游',
+  tags: ['城市'],
+  archivedAt: null,
+  createdAt: '2026-07-20T00:00:00.000Z',
+  updatedAt: '2026-07-20T01:00:00.000Z'
+};
+
+const version = {
+  id: 'version-1',
+  productId: product.id,
+  versionNumber: 1,
+  name: '首版',
+  description: '完整快照',
+  createdAt: '2026-07-20T01:00:00.000Z',
+  schemaVersion: 1 as const,
+  inputs: input,
+  results: calculatePricing(input)
+};
+
+beforeEach(async () => {
+  await db.delete();
+  await db.open();
+  await db.transaction('rw', db.tables, async () => Promise.all(db.tables.map((table) => table.clear())));
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await db.delete();
+});
+
+describe('全量备份与非破坏恢复', () => {
+  it('拒绝缺少任一必需数据表的备份', () => {
+    expect(() => inspectFullBackup('{"format":"china-tourism-backup","formatVersion":1,"tables":{}}')).toThrow('备份文件缺少vehicles数据');
+  });
+
+  it('以固定顺序导出六张表和全部不可变版本', async () => {
+    await seedBackupRows();
+
+    const text = await createFullBackup('0.1.0');
+    const raw = JSON.parse(text) as Record<string, unknown>;
+    const inspected = inspectFullBackup(text);
+
+    expect(Object.keys(raw)).toEqual(['format', 'formatVersion', 'exportedAt', 'appVersion', 'tables']);
+    expect(Object.keys(inspected.tables)).toEqual(['vehicles', 'costTemplates', 'platforms', 'currencies', 'products', 'pricingVersions']);
+    expect(inspected.appVersion).toBe('0.1.0');
+    expect(inspected.tables.products).toEqual([product]);
+    expect(inspected.tables.pricingVersions).toEqual([version]);
+  });
+
+  it('在写库前拒绝损坏 JSON、不支持版本、额外字段和被篡改的版本快照', async () => {
+    await seedBackupRows();
+    const valid = JSON.parse(await createFullBackup('0.1.0')) as Record<string, unknown>;
+    const unsupported = { ...valid, formatVersion: 2 };
+    const malicious = { ...valid, unexpected: true };
+    const tampered = structuredClone(valid) as { tables: { pricingVersions: typeof version[] } };
+    tampered.tables.pricingVersions[0]!.results.tiers[0]!.profit += 1;
+
+    expect(() => inspectFullBackup('{not-json')).toThrow('备份文件不是有效的 JSON');
+    expect(() => inspectFullBackup(JSON.stringify(unsupported))).toThrow('备份文件版本不受支持');
+    expect(() => inspectFullBackup(JSON.stringify(malicious))).toThrow('备份文件内容不完整或已损坏');
+    expect(() => inspectFullBackup(JSON.stringify(tampered))).toThrow('备份文件业务数据不一致');
+  });
+
+  it('按 UTF-8 字节上限拒绝多字节超大备份', async () => {
+    await seedBackupRows();
+    const valid = JSON.parse(await createFullBackup('0.1.0')) as { appVersion: string };
+    valid.appVersion = '备'.repeat(2 * 1024 * 1024);
+    const text = JSON.stringify(valid);
+
+    expect(text.length).toBeLessThan(5 * 1024 * 1024);
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(5 * 1024 * 1024);
+    expect(() => inspectFullBackup(text)).toThrow('文件过大或内容异常');
+  });
+
+  it('冲突时保留本机六张表记录，为差异配置和产品版本创建确定性副本', async () => {
+    await seedBackupRows();
+    const text = await createFullBackup('0.1.0');
+    await db.transaction('rw', db.tables, async () => Promise.all(db.tables.map((table) => table.clear())));
+    await db.vehicles.add({ id: 'vehicle-1', name: '本机车辆', capacity: 20, prices: { low: 1, peak: 2, superPeak: 3 }, enabled: true });
+    await db.costTemplates.add({ id: 'cost-1', name: '本机成本', defaultRule: 'perTraveler', enabled: false });
+    await db.platforms.add({ id: 'platform-1', name: '本机平台', feeRate: 0.2, enabled: true });
+    await db.currencies.add({ code: 'CNY', name: '本机人民币', symbol: '¥', cnyPerUnit: 1, enabled: false });
+    await db.products.add({ ...product, name: '本机产品' });
+    await db.pricingVersions.add({ ...version, name: '本机首版' });
+
+    const summary = await restoreFullBackup(text, 'merge');
+
+    expect(await db.vehicles.get('vehicle-1')).toMatchObject({ name: '本机车辆' });
+    expect(await db.vehicles.get('vehicle-1-COPY')).toMatchObject({ name: '商务车（恢复副本）' });
+    expect(await db.costTemplates.get('cost-1-COPY')).toBeDefined();
+    expect(await db.platforms.get('platform-1-COPY')).toBeDefined();
+    expect(await db.currencies.get('CNY-COPY')).toBeDefined();
+    expect(await db.products.get('product-1')).toMatchObject({ name: '本机产品' });
+    expect(await db.products.get('product-1-COPY')).toMatchObject({ code: 'SH-001-COPY', name: '上海一日游（恢复副本）' });
+    expect(await db.pricingVersions.get('version-1')).toMatchObject({ name: '本机首版' });
+    expect(await db.pricingVersions.get('version-1-COPY')).toMatchObject({ productId: 'product-1-COPY', name: '首版' });
+    expect(summary).toMatchObject({ mode: 'merge', added: 0, copied: 6, skipped: 0 });
+  });
+
+  it('重复恢复使用稳定的 COPY 序号，相同配置则跳过', async () => {
+    await seedBackupRows();
+    const text = await createFullBackup('0.1.0');
+
+    const first = await restoreFullBackup(text, 'merge');
+    const second = await restoreFullBackup(text, 'merge');
+
+    expect(first).toMatchObject({ copied: 2, skipped: 4 });
+    expect(second).toMatchObject({ copied: 2, skipped: 4 });
+    expect((await db.products.toArray()).map(({ id }) => id).sort()).toEqual(['product-1', 'product-1-COPY', 'product-1-COPY-2']);
+    expect((await db.products.toArray()).map(({ code }) => code).sort()).toEqual(['SH-001', 'SH-001-COPY', 'SH-001-COPY-2']);
+  });
+
+  it('基础资料字段顺序不同但内容相同时跳过而不误建副本', async () => {
+    await seedBackupRows();
+    const text = await createFullBackup('0.1.0');
+    await db.currencies.clear();
+    await db.currencies.add({ enabled: true, cnyPerUnit: 1, symbol: '¥', name: '人民币', code: 'CNY' });
+
+    const summary = await restoreFullBackup(text, 'merge');
+
+    expect(summary.tables.currencies).toEqual({ added: 0, copied: 0, skipped: 1 });
+    expect(await db.currencies.get('CNY-COPY')).toBeUndefined();
+  });
+
+  it('即使已声明安全副本也不清空本机数据', async () => {
+    await seedBackupRows();
+    const text = await createFullBackup('0.1.0');
+    await db.products.add({ ...product, id: 'local-only', code: 'LOCAL', name: '仅本机产品' });
+
+    await expect(restoreFullBackup(text, 'replaceAfterSafetyCopy')).rejects.toThrow('请先保存当前数据的安全备份');
+    const summary = await restoreFullBackup(text, 'replaceAfterSafetyCopy', true);
+
+    expect(summary.mode).toBe('merge');
+    expect(await db.products.get('local-only')).toBeDefined();
+  });
+
+  it('任一表写入失败时整个恢复事务回滚', async () => {
+    await seedBackupRows();
+    const text = await createFullBackup('0.1.0');
+    await db.transaction('rw', db.tables, async () => Promise.all(db.tables.map((table) => table.clear())));
+    const originalAdd = db.products.add.bind(db.products);
+    vi.spyOn(db.products, 'add').mockImplementation((row) => originalAdd(row).then(() => { throw new Error('模拟产品写入失败'); }));
+
+    await expect(restoreFullBackup(text, 'merge')).rejects.toThrow('模拟产品写入失败');
+
+    await expect(Promise.all(db.tables.map((table) => table.count()))).resolves.toEqual([0, 0, 0, 0, 0, 0]);
+  });
+});
+
+async function seedBackupRows() {
+  await db.vehicles.add({ id: 'vehicle-1', name: '商务车', capacity: 12, prices: { low: 1000, peak: 1200, superPeak: 1500 }, enabled: true });
+  await db.costTemplates.add({ id: 'cost-1', name: '车辆费', defaultRule: 'fixed', enabled: true });
+  await db.platforms.add({ id: 'platform-1', name: '直销', feeRate: 0, enabled: true });
+  await db.currencies.add({ code: 'CNY', name: '人民币', symbol: '¥', cnyPerUnit: 1, enabled: true });
+  await db.products.add(product);
+  await db.pricingVersions.add(version);
+}

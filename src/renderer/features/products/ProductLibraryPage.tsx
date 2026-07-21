@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { productRepository } from '../../db/productRepository';
+import { createFullBackup, restoreFullBackup, type RestoreSummary } from '../../domain/exchange/fullBackup';
 import type { ProductRecord } from '../../domain/library/types';
 import { PLAN_PACKAGE_V1_LIMITS } from '../../domain/library/schemas';
 
@@ -16,6 +17,14 @@ interface ProductLibraryPageProps {
   onOpenProduct?(productId: string): void;
   onUseProduct?(productId: string): void;
   onImportPlan?(): void;
+  appVersion?: string;
+  backupActions?: BackupActions;
+}
+
+interface BackupActions {
+  create(appVersion: string): Promise<string>;
+  restore(text: string, mode: 'merge'): Promise<RestoreSummary>;
+  download(text: string, filename: string): void;
 }
 
 interface ProductFormState {
@@ -26,8 +35,13 @@ interface ProductFormState {
 }
 
 const emptyForm: ProductFormState = { code: '', name: '', tags: '' };
+const defaultBackupActions: BackupActions = {
+  create: createFullBackup,
+  restore: (text, mode) => restoreFullBackup(text, mode),
+  download: downloadTextFile
+};
 
-export function ProductLibraryPage({ repository = productRepository, onOpenProduct, onUseProduct, onImportPlan }: ProductLibraryPageProps) {
+export function ProductLibraryPage({ repository = productRepository, onOpenProduct, onUseProduct, onImportPlan, appVersion = '0.1.0', backupActions = defaultBackupActions }: ProductLibraryPageProps) {
   const [tab, setTab] = useState<LibraryTab>('active');
   const [query, setQuery] = useState('');
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -38,6 +52,9 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const [codeError, setCodeError] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupError, setBackupError] = useState('');
+  const [restoreNotice, setRestoreNotice] = useState('');
   const codeInputRef = useRef<HTMLInputElement>(null);
   const tabRef = useRef(tab);
   const loadRequestId = useRef(0);
@@ -127,6 +144,37 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
     }
   };
 
+  const exportBackup = async () => {
+    if (backupBusy) return;
+    setBackupBusy(true);
+    setBackupError('');
+    setRestoreNotice('');
+    try {
+      const text = await backupActions.create(appVersion);
+      backupActions.download(text, `china-tourism-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    } catch (caught) {
+      setBackupError(`备份失败：${messageOf(caught)}`);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const restoreBackup = async (file: File | undefined) => {
+    if (!file || backupBusy) return;
+    setBackupBusy(true);
+    setBackupError('');
+    setRestoreNotice('');
+    try {
+      const summary = await backupActions.restore(await readFile(file), 'merge');
+      setRestoreNotice(`恢复完成：新增 ${summary.added} 条，创建副本 ${summary.copied} 条，跳过相同记录 ${summary.skipped} 条。现有数据未被清空或覆盖。`);
+      await load(tabRef.current === 'archived');
+    } catch (caught) {
+      setBackupError(`恢复失败：${messageOf(caught)}`);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   const emptyMessage = tab === 'active' ? '暂无使用中的产品' : '暂无已归档产品';
 
   return (
@@ -134,10 +182,18 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
       <header className="page-header">
         <div><p className="eyebrow">产品管理</p><h1>产品库</h1><p>集中管理产品和历史核价版本，旧版本始终保留。</p></div>
         <div className="row-actions">
+          <button className="secondary-button" type="button" disabled={backupBusy} onClick={() => void exportBackup()}>{backupBusy ? '处理中…' : '导出全量备份'}</button>
           {onImportPlan && <button className="secondary-button" type="button" onClick={onImportPlan}>导入方案</button>}
           <button className="primary-button" type="button" onClick={() => { setForm(emptyForm); setFormError(''); setCodeError(''); }}>新建产品</button>
         </div>
       </header>
+
+      <div className="card library-backup-panel">
+        <div className="section-heading"><div><h2>全量备份与恢复</h2><p>恢复只会安全合并，不会清空现有数据，也不会覆盖本机记录。</p></div></div>
+        <label>选择全量备份文件<input type="file" accept=".json,application/json" aria-label="选择全量备份文件" disabled={backupBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void restoreBackup(file); }} /></label>
+        {backupError && <p className="field-error" role="alert">{backupError}</p>}
+        {restoreNotice && <p className="notice" role="status">{restoreNotice}</p>}
+      </div>
 
       <div className="library-toolbar card">
         <div className="settings-tabs" role="tablist" aria-label="产品状态">
@@ -187,4 +243,27 @@ function messageOf(caught: unknown) {
 
 function isConstraintError(caught: unknown) {
   return typeof caught === 'object' && caught !== null && ('name' in caught && caught.name === 'ConstraintError' || 'message' in caught && String(caught.message).includes('ConstraintError'));
+}
+
+function readFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => resolve(String(reader.result ?? '')));
+    reader.addEventListener('error', () => reject(new Error('无法读取备份文件')));
+    reader.readAsText(file);
+  });
+}
+
+function downloadTextFile(text: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  try {
+    document.body.append(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
 }
