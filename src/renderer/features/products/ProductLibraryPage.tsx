@@ -14,6 +14,7 @@ interface ProductLibraryPageProps {
   repository?: ProductRepository;
   onOpenProduct?(productId: string): void;
   onUseProduct?(productId: string): void;
+  onImportPlan?(): void;
 }
 
 interface ProductFormState {
@@ -25,7 +26,7 @@ interface ProductFormState {
 
 const emptyForm: ProductFormState = { code: '', name: '', tags: '' };
 
-export function ProductLibraryPage({ repository = productRepository, onOpenProduct, onUseProduct }: ProductLibraryPageProps) {
+export function ProductLibraryPage({ repository = productRepository, onOpenProduct, onUseProduct, onImportPlan }: ProductLibraryPageProps) {
   const [tab, setTab] = useState<LibraryTab>('active');
   const [query, setQuery] = useState('');
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -115,7 +116,10 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
     <section className="page product-library-page">
       <header className="page-header">
         <div><p className="eyebrow">产品管理</p><h1>产品库</h1><p>集中管理产品和历史核价版本，旧版本始终保留。</p></div>
-        <button className="primary-button" type="button" onClick={() => { setForm(emptyForm); setFormError(''); setCodeError(''); }}>新建产品</button>
+        <div className="row-actions">
+          {onImportPlan && <button className="secondary-button" type="button" onClick={onImportPlan}>导入方案</button>}
+          <button className="primary-button" type="button" onClick={() => { setForm(emptyForm); setFormError(''); setCodeError(''); }}>新建产品</button>
+        </div>
       </header>
 
       <div className="library-toolbar card">

@@ -33,6 +33,15 @@ it('按产品编号搜索，并将已归档产品与使用中的产品分开', a
   expect(screen.queryByText(active.name)).not.toBeInTheDocument();
 });
 
+it('通过产品库入口打开方案文件导入', async () => {
+  const onImportPlan = vi.fn();
+  render(<ProductLibraryPage onImportPlan={onImportPlan} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '导入方案' }));
+
+  expect(onImportPlan).toHaveBeenCalledOnce();
+});
+
 it('归档失败时给出可见提示，重试后真实归档并可恢复', async () => {
   const product = await productRepository.create({ code: 'SH-DT-003', name: '外滩夜游', tags: [] });
   const archive = vi.fn().mockRejectedValueOnce(new Error('磁盘暂不可用')).mockImplementation((id: string) => productRepository.archive(id));

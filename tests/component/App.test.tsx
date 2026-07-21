@@ -24,6 +24,34 @@ it('opens the settings page from the navigation', () => {
   expect(screen.getByRole('heading', { name: '基础资料设置' })).toBeVisible();
 });
 
+it('从产品库打开本地方案导入对话框', () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  fireEvent.click(screen.getByRole('button', { name: '导入方案' }));
+
+  expect(screen.getByRole('dialog', { name: '导入方案文件' })).toBeVisible();
+  expect(screen.getByLabelText('选择方案文件')).toHaveAttribute('accept', expect.stringContaining('.json'));
+});
+
+it('把详情页预留按钮接到单版本方案文件下载', async () => {
+  await db.delete();
+  await db.open();
+  const product = await productRepository.create({ code: 'DOWNLOAD-001', name: '下载方案', tags: [] });
+  const input = createRaceDraft(12);
+  await versionRepository.saveSnapshot(product.id, '下载版本', input, calculatePricing(input));
+  const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:plan-package') });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  fireEvent.click(within((await screen.findByText('下载方案')).closest('article')!).getByRole('button', { name: '查看版本' }));
+  fireEvent.click(await screen.findByRole('button', { name: '导出方案' }));
+
+  await waitFor(() => expect(clickDownload).toHaveBeenCalledOnce());
+  expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+});
+
 it('opens a complete historical draft and saves edits as a new immutable version', async () => {
   await db.delete();
   await db.open();

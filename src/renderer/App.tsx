@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
 import { versionRepository } from './db/versionRepository';
 import { calculatePricing, type PricingInput, type PricingResult } from './domain/pricing/calculator';
+import { exportPlanPackage } from './domain/exchange/planPackage';
 import type { PricingVersionRecord } from './domain/library/types';
+import { ImportDialog } from './features/exchange/ImportDialog';
 import { ProductDetailPage } from './features/products/ProductDetailPage';
 import { ProductLibraryPage } from './features/products/ProductLibraryPage';
 import { SaveVersionDialog } from './features/products/SaveVersionDialog';
@@ -30,6 +32,7 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
   const [notice, setNotice] = useState('');
   const [operationError, setOperationError] = useState<{ message: string; retry: () => Promise<void> }>();
   const [openingVersionId, setOpeningVersionId] = useState<string>();
+  const [showImportDialog, setShowImportDialog] = useState(false);
   const openRequestId = useRef(0);
   const savePrepareRequestId = useRef(0);
   const pageRef = useRef(page);
@@ -113,6 +116,17 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
     setPage('workbench');
   };
 
+  const exportVersion = async (productId: string, versionId: string) => {
+    try {
+      const text = await exportPlanPackage(productId, [versionId]);
+      downloadTextFile(text, `tour-plan-${versionId}.json`);
+      setOperationError(undefined);
+      setNotice('方案文件已导出，可复制到另一台电脑导入。');
+    } catch (caught) {
+      setOperationError({ message: `导出方案失败：${messageOf(caught)}`, retry: () => exportVersion(productId, versionId) });
+    }
+  };
+
   return (
     <div className="app-shell">
       <aside className="side-nav" inert={saveDialog !== undefined} aria-hidden={saveDialog !== undefined ? true : undefined}>
@@ -137,11 +151,12 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
               headerActions={<button className="primary-button" type="button" disabled={preparingSave} onClick={() => void prepareSave()}>{preparingSave ? '正在准备保存…' : '保存当前草稿'}</button>}
             />
           )}
-          {page === 'products' && <ProductLibraryPage onOpenProduct={(productId) => { setDetailProductId(productId); navigate('product-detail'); }} onUseProduct={useProduct} />}
-          {page === 'product-detail' && detailProductId && <ProductDetailPage productId={detailProductId} openingVersionId={openingVersionId} onBack={() => navigate('products')} onOpenDraftFromVersion={(versionId) => void openDraftFromVersion(versionId)} />}
+          {page === 'products' && <ProductLibraryPage onOpenProduct={(productId) => { setDetailProductId(productId); navigate('product-detail'); }} onUseProduct={useProduct} onImportPlan={() => setShowImportDialog(true)} />}
+          {page === 'product-detail' && detailProductId && <ProductDetailPage productId={detailProductId} openingVersionId={openingVersionId} onBack={() => navigate('products')} onOpenDraftFromVersion={(versionId) => void openDraftFromVersion(versionId)} onExportPlan={(versionId) => exportVersion(detailProductId, versionId)} />}
           {page === 'settings' && <SettingsPage />}
         </div>
         {saveDialog && <SaveVersionDialog nextVersion={saveDialog.nextVersion} onCancel={() => setSaveDialog(undefined)} onSave={(name, description) => saveCurrentDraftAsVersion(saveDialog.productId, name, description)} />}
+        {showImportDialog && <ImportDialog onCancel={() => setShowImportDialog(false)} onImported={({ product, versions }) => { setShowImportDialog(false); setDetailProductId(product.id); setNotice(`已导入 ${product.name}，包含 ${versions.length} 个版本`); setPage('product-detail'); }} />}
       </main>
     </div>
   );
@@ -149,4 +164,13 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
 
 function messageOf(caught: unknown) {
   return caught instanceof Error ? caught.message : '请稍后重试';
+}
+
+function downloadTextFile(text: string, filename: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }
