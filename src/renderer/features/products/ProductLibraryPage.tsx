@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { productRepository } from '../../db/productRepository';
 import type { ProductRecord } from '../../domain/library/types';
 
-type ProductRepository = typeof productRepository;
+interface ProductRepository {
+  create(input: Pick<ProductRecord, 'code' | 'name' | 'tags'>): PromiseLike<ProductRecord>;
+  list(archived: boolean): PromiseLike<ProductRecord[]>;
+  archive(id: string): PromiseLike<void>;
+  restore(id: string): PromiseLike<void>;
+}
 type LibraryTab = 'active' | 'archived';
 
 interface ProductLibraryPageProps {
@@ -30,21 +35,29 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
   const [form, setForm] = useState<ProductFormState | null>(null);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [codeError, setCodeError] = useState('');
+  const codeInputRef = useRef<HTMLInputElement>(null);
+  const tabRef = useRef(tab);
+  const loadRequestId = useRef(0);
+  tabRef.current = tab;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (archived = tabRef.current === 'archived') => {
+    const requestId = ++loadRequestId.current;
     setLoading(true);
     setLoadError('');
     try {
-      const rows = await repository.list(tab === 'archived');
+      const rows = await repository.list(archived);
+      if (requestId !== loadRequestId.current || archived !== (tabRef.current === 'archived')) return;
       setProducts([...rows].reverse());
     } catch (caught) {
+      if (requestId !== loadRequestId.current) return;
       setLoadError(`产品列表加载失败：${messageOf(caught)}`);
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestId.current) setLoading(false);
     }
-  }, [repository, tab]);
+  }, [repository]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(tab === 'archived'); }, [load, tab]);
 
   const visibleProducts = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase();
@@ -58,7 +71,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
       try {
         await repository[kind](product.id);
         setActionError(null);
-        await load();
+        await load(tabRef.current === 'archived');
       } catch (caught) {
         setActionError({ message: `${label}失败：${messageOf(caught)}`, label: `重试${label}`, retry: operation });
       }
@@ -74,6 +87,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
     }
     setSaving(true);
     setFormError('');
+    setCodeError('');
     try {
       const created = await repository.create({
         code: form.code.trim(),
@@ -84,7 +98,12 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
       await load();
       onUseProduct?.(created.id);
     } catch (caught) {
-      setFormError(`保存产品失败：${messageOf(caught)}`);
+      if (isConstraintError(caught)) {
+        setCodeError('产品编号已存在，请更换编号');
+        queueMicrotask(() => codeInputRef.current?.focus());
+      } else {
+        setFormError(`保存产品失败：${messageOf(caught)}`);
+      }
     } finally {
       setSaving(false);
     }
@@ -96,7 +115,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
     <section className="page product-library-page">
       <header className="page-header">
         <div><p className="eyebrow">产品管理</p><h1>产品库</h1><p>集中管理产品和历史核价版本，旧版本始终保留。</p></div>
-        <button className="primary-button" type="button" onClick={() => { setForm(emptyForm); setFormError(''); }}>新建产品</button>
+        <button className="primary-button" type="button" onClick={() => { setForm(emptyForm); setFormError(''); setCodeError(''); }}>新建产品</button>
       </header>
 
       <div className="library-toolbar card">
@@ -117,7 +136,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
               <div className="row-actions">
                 <button type="button" onClick={() => onOpenProduct?.(product.id)}>查看版本</button>
                 {tab === 'active' && <button type="button" onClick={() => onUseProduct?.(product.id)}>继续核价</button>}
-                {tab === 'active' && <button className="text-button" type="button" onClick={() => setForm({ source: product, code: `${product.code}-COPY`, name: `${product.name}（副本）`, tags: product.tags.join('，') })}>复制产品</button>}
+                {tab === 'active' && <button className="text-button" type="button" onClick={() => { setCodeError(''); setFormError(''); setForm({ source: product, code: `${product.code}-COPY`, name: `${product.name}（副本）`, tags: product.tags.join('，') }); }}>复制产品</button>}
                 <button className={tab === 'active' ? 'danger' : 'text-button'} type="button" aria-label={`${tab === 'active' ? '归档' : '恢复'} ${product.name}`} onClick={() => void runProductAction(product, tab === 'active' ? 'archive' : 'restore')}>{tab === 'active' ? '归档' : '恢复'}</button>
               </div>
             </article>
@@ -129,7 +148,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
         <form className="card product-form" onSubmit={(event) => { event.preventDefault(); void saveProduct(); }}>
           <div className="section-heading"><div><h2>{form.source ? '复制产品' : '新建产品'}</h2><p>{form.source ? '填写新编号后创建独立产品，原产品不会改变。' : '创建后可将当前草稿保存为第一个版本。'}</p></div></div>
           <div className="form-grid">
-            <label>产品编号<input aria-label="产品编号" value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value })} /></label>
+            <label>产品编号<input ref={codeInputRef} aria-label="产品编号" aria-invalid={codeError ? true : undefined} aria-describedby={codeError ? 'product-code-error' : undefined} value={form.code} onChange={(event) => { setCodeError(''); setForm({ ...form, code: event.target.value }); }} />{codeError && <span id="product-code-error" className="field-error" role="alert">{codeError}</span>}</label>
             <label>产品名称<input aria-label="产品名称" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
             <label>标签<input aria-label="产品标签" value={form.tags} onChange={(event) => setForm({ ...form, tags: event.target.value })} /></label>
           </div>
@@ -143,4 +162,8 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
 
 function messageOf(caught: unknown) {
   return caught instanceof Error ? caught.message : '请稍后重试';
+}
+
+function isConstraintError(caught: unknown) {
+  return typeof caught === 'object' && caught !== null && ('name' in caught && caught.name === 'ConstraintError' || 'message' in caught && String(caught.message).includes('ConstraintError'));
 }

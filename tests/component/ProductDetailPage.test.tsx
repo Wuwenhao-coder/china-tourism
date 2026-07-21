@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { calculatePricing, type PricingInput } from '../../src/renderer/domain/pricing/calculator';
@@ -31,11 +31,19 @@ afterEach(async () => {
   await db.delete();
 });
 
-it('按最新版本优先显示时间线，并提供只读、复制和导出动作', async () => {
+it('按最新版本优先显示时间线，并从持久化快照展示完整只读方案', async () => {
   const product = await productRepository.create({ code: 'SH-DT-001', name: '上海市区精品一日游', tags: [] });
-  const input = draft();
-  const v1 = await versionRepository.saveSnapshot(product.id, '初版报价', input, calculatePricing(input));
-  const v2 = await versionRepository.saveSnapshot(product.id, '暑期调价', input, calculatePricing(input));
+  const input: PricingInput = {
+    ...draft(),
+    pricingMode: { kind: 'fixed', netUnitQuote: 680 },
+    platforms: [{ id: 'snapshot-ota', name: '历史 OTA', feeRate: 0.23 }],
+    currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }, { code: 'EUR', symbol: '€', cnyPerUnit: 8.25 }]
+  };
+  const storedResults = calculatePricing(input);
+  storedResults.tiers[0]!.profit = 123456;
+  storedResults.platforms[0]!.currencyPrices.EUR = 987.65;
+  const v1 = await versionRepository.saveSnapshot(product.id, '初版报价', input, storedResults);
+  const v2 = await versionRepository.saveSnapshot(product.id, '暑期调价', input, storedResults);
   const onOpenDraftFromVersion = vi.fn();
 
   render(<ProductDetailPage productId={product.id} onOpenDraftFromVersion={onOpenDraftFromVersion} />);
@@ -44,17 +52,41 @@ it('按最新版本优先显示时间线，并提供只读、复制和导出动�
   expect(versionHeadings.map((heading) => heading.textContent)).toEqual(['V2 · 暑期调价', 'V1 · 初版报价']);
   expect(screen.getAllByRole('button', { name: '只读查看' })).toHaveLength(2);
   expect(screen.getAllByRole('button', { name: '复制为新版本' })).toHaveLength(2);
-  expect(screen.getAllByRole('button', { name: '导出方案' })).toHaveLength(2);
-  expect(screen.getAllByRole('button', { name: '导出 Excel' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: '导出方案（后续开放）' })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: '导出方案（后续开放）' })[0]).toBeDisabled();
+  expect(screen.getAllByRole('button', { name: '导出 Excel（后续开放）' })[0]).toBeDisabled();
 
   fireEvent.click(screen.getAllByRole('button', { name: '复制为新版本' })[0]!);
   expect(onOpenDraftFromVersion).toHaveBeenCalledWith(v2.id);
   expect(onOpenDraftFromVersion).not.toHaveBeenCalledWith(v1.id);
 
   fireEvent.click(screen.getAllByRole('button', { name: '只读查看' })[0]!);
-  expect(screen.getByRole('heading', { name: 'V2 完整方案' })).toBeVisible();
-  expect(screen.getByRole('row', { name: '车辆费 固定费用 1 1600 1800 2200' })).toBeVisible();
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  const readonly = screen.getByRole('region', { name: 'V2 完整方案' });
+  expect(within(readonly).getByText('12 人')).toBeVisible();
+  expect(within(readonly).getByText('固定平台前净价：¥680 / 人')).toBeVisible();
+  expect(within(readonly).getByRole('row', { name: '车辆费 固定费用 1 1600 1800 2200' })).toBeVisible();
+  expect(within(readonly).getByRole('row', { name: '历史 OTA 23.00%' })).toBeVisible();
+  expect(within(readonly).getByRole('row', { name: 'EUR € 8.25 CNY' })).toBeVisible();
+  expect(within(readonly).getByRole('heading', { name: '1～10人逐档盈亏' })).toBeVisible();
+  expect(within(readonly).getByText('¥123,456')).toBeVisible();
+  expect(within(readonly).getByRole('row', { name: /历史 OTA 23\.00% .*€987\.65/ })).toBeVisible();
+  expect(within(readonly).queryByRole('textbox')).not.toBeInTheDocument();
+  expect(within(readonly).queryByRole('combobox')).not.toBeInTheDocument();
+  expect(within(readonly).queryByRole('radio')).not.toBeInTheDocument();
+});
+
+it('仅在提供异步导出契约时启用按钮，并传递所选版本 id', async () => {
+  const product = await productRepository.create({ code: 'EXPORT-001', name: '导出契约产品', tags: [] });
+  const input = draft();
+  const version = await versionRepository.saveSnapshot(product.id, '待导出', input, calculatePricing(input));
+  const onExportPlan = vi.fn(async () => undefined);
+  const onExportExcel = vi.fn(async () => undefined);
+  render(<ProductDetailPage productId={product.id} onOpenDraftFromVersion={() => undefined} onExportPlan={onExportPlan} onExportExcel={onExportExcel} />);
+
+  fireEvent.click(await screen.findByRole('button', { name: '导出方案' }));
+  fireEvent.click(screen.getByRole('button', { name: '导出 Excel' }));
+  expect(onExportPlan).toHaveBeenCalledWith(version.id);
+  expect(onExportExcel).toHaveBeenCalledWith(version.id);
 });
 
 it('保存对话框要求版本名称，并只保存一次', async () => {
@@ -71,8 +103,9 @@ it('保存对话框要求版本名称，并只保存一次', async () => {
   fireEvent.change(screen.getByLabelText('版本说明'), { target: { value: '  调整车辆费  ' } });
   fireEvent.click(screen.getByRole('button', { name: '确认保存' }));
   await waitFor(() => expect(onSave).toHaveBeenCalledWith('暑期报价', '调整车辆费'));
-  expect(onSave).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: '正在保存…' })).toBeDisabled();
+  fireEvent.submit(screen.getByRole('dialog', { name: '保存为 V3' }));
+  expect(onSave).toHaveBeenCalledTimes(1);
   finishSave();
   await waitFor(() => expect(screen.getByRole('button', { name: '已保存' })).toBeDisabled());
 });

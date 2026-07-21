@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { db } from '../../src/renderer/db/database';
@@ -33,9 +33,9 @@ it('按产品编号搜索，并将已归档产品与使用中的产品分开', a
   expect(screen.queryByText(active.name)).not.toBeInTheDocument();
 });
 
-it('归档失败时给出可见提示，并可重试恢复', async () => {
+it('归档失败时给出可见提示，重试后真实归档并可恢复', async () => {
   const product = await productRepository.create({ code: 'SH-DT-003', name: '外滩夜游', tags: [] });
-  const archive = vi.fn().mockRejectedValueOnce(new Error('磁盘暂不可用')).mockResolvedValue(undefined);
+  const archive = vi.fn().mockRejectedValueOnce(new Error('磁盘暂不可用')).mockImplementation((id: string) => productRepository.archive(id));
   const repository = { ...productRepository, archive };
 
   render(<ProductLibraryPage repository={repository} />);
@@ -44,6 +44,68 @@ it('归档失败时给出可见提示，并可重试恢复', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('归档失败');
   fireEvent.click(screen.getByRole('button', { name: '重试归档' }));
   await waitFor(() => expect(archive).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText('暂无使用中的产品')).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(product.id).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: '已归档' }));
+  expect(await screen.findByText('外滩夜游')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '恢复 外滩夜游' }));
+  expect(await screen.findByText('暂无已归档产品')).toBeVisible();
 });
+
+it('把重复产品编号映射为字段级中文错误，修改后可重试成功', async () => {
+  await productRepository.create({ code: 'DUP-001', name: '已有产品', tags: [] });
+  render(<ProductLibraryPage />);
+  fireEvent.click(screen.getByRole('button', { name: '新建产品' }));
+  fireEvent.change(screen.getByLabelText('产品编号'), { target: { value: 'DUP-001' } });
+  fireEvent.change(screen.getByLabelText('产品名称'), { target: { value: '重复产品' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存产品' }));
+
+  expect(await screen.findByText('产品编号已存在，请更换编号')).toBeVisible();
+  expect(screen.getByLabelText('产品编号')).toHaveFocus();
+  expect(screen.getByLabelText('产品编号')).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(screen.getByLabelText('产品编号'), { target: { value: 'DUP-002' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存产品' }));
+  expect(await screen.findByText('重复产品')).toBeVisible();
+  expect((await productRepository.list(false)).map(({ code }) => code)).toContain('DUP-002');
+});
+
+it('连续复制默认编号冲突时保留表单，改号后创建独立产品', async () => {
+  await productRepository.create({ code: 'BASE', name: '基础产品', tags: ['城市'] });
+  await productRepository.create({ code: 'BASE-COPY', name: '已有副本', tags: [] });
+  render(<ProductLibraryPage />);
+  const card = (await screen.findByText('基础产品')).closest('article')!;
+  fireEvent.click(within(card).getByRole('button', { name: '复制产品' }));
+  expect(screen.getByLabelText('产品编号')).toHaveValue('BASE-COPY');
+  fireEvent.click(screen.getByRole('button', { name: '保存产品' }));
+  expect(await screen.findByText('产品编号已存在，请更换编号')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('产品编号'), { target: { value: 'BASE-COPY-2' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存产品' }));
+  expect(await screen.findByText('基础产品（副本）')).toBeVisible();
+});
+
+it('快速切换状态时只采用当前标签最新一次列表响应', async () => {
+  const activeRequest = deferred<Awaited<ReturnType<typeof productRepository.list>>>();
+  const archivedRequest = deferred<Awaited<ReturnType<typeof productRepository.list>>>();
+  const active = record('active', 'ACTIVE', '使用中产品', null);
+  const archived = record('archived', 'ARCHIVED', '归档产品', new Date().toISOString());
+  const repository = { ...productRepository, list: vi.fn((isArchived: boolean) => isArchived ? archivedRequest.promise : activeRequest.promise) };
+  render(<ProductLibraryPage repository={repository} />);
+  fireEvent.click(screen.getByRole('tab', { name: '已归档' }));
+  await act(async () => { archivedRequest.resolve([archived]); await archivedRequest.promise; });
+  expect(await screen.findByText('归档产品')).toBeVisible();
+  await act(async () => { activeRequest.resolve([active]); await activeRequest.promise; });
+  expect(screen.getByText('归档产品')).toBeVisible();
+  expect(screen.queryByText('使用中产品')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '恢复 归档产品' })).toBeVisible();
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+function record(id: string, code: string, name: string, archivedAt: string | null) {
+  const now = new Date().toISOString();
+  return { id, code, name, tags: [], archivedAt, createdAt: now, updatedAt: now };
+}

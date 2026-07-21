@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { calculatePricing, type PricingInput } from '../../src/renderer/domain/pricing/calculator';
 import { db } from '../../src/renderer/db/database';
@@ -9,6 +9,7 @@ import { productRepository } from '../../src/renderer/db/productRepository';
 import { versionRepository } from '../../src/renderer/db/versionRepository';
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await db.delete();
 });
 
@@ -38,6 +39,7 @@ it('opens a complete historical draft and saves edits as a new immutable version
     currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }, { code: 'EUR', symbol: '€', cnyPerUnit: 8.1 }]
   };
   const first = await versionRepository.saveSnapshot(product.id, '原始方案', original, calculatePricing(original));
+  const immutableFirst = structuredClone(first);
 
   render(<App />);
   fireEvent.click(screen.getByRole('button', { name: '产品库' }));
@@ -45,8 +47,14 @@ it('opens a complete historical draft and saves edits as a new immutable version
   fireEvent.click(await screen.findByRole('button', { name: '复制为新版本' }));
 
   expect(await screen.findByLabelText('车型核载人数')).toHaveValue('18');
+  expect(screen.getByLabelText('最大可售人数')).toHaveValue('16');
+  expect(screen.getByRole('button', { name: '淡季' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByLabelText('定价基准人数')).toHaveValue('8');
+  expect(screen.getByRole('radio', { name: '按成本加价' })).toBeChecked();
+  expect(screen.getByLabelText('成本加价率（%）')).toHaveValue('15');
   expect(screen.getByDisplayValue('专属导游')).toBeVisible();
   expect(screen.getByRole('columnheader', { name: 'EUR' })).toBeVisible();
+  expect(screen.getByRole('row', { name: /合作渠道 12\.00%/ })).toBeVisible();
   fireEvent.change(screen.getByLabelText('车型核载人数'), { target: { value: '20' } });
   fireEvent.click(screen.getByRole('button', { name: '保存当前草稿' }));
   expect(await screen.findByRole('heading', { name: '保存为 V2' })).toBeVisible();
@@ -54,7 +62,62 @@ it('opens a complete historical draft and saves edits as a new immutable version
   fireEvent.click(screen.getByRole('button', { name: '确认保存' }));
   expect(await screen.findByText('V2 已保存')).toBeVisible();
 
-  expect((await versionRepository.get(first.id))?.inputs.capacity).toBe(18);
+  expect(await versionRepository.get(first.id)).toEqual(immutableFirst);
   const versions = await versionRepository.list(product.id);
-  expect(versions.map((version) => version.inputs.capacity)).toEqual([18, 20]);
+  expect(versions).toHaveLength(2);
+  expect(versions[1]?.inputs).toMatchObject({ capacity: 20, customMaxSellable: 18, season: 'low', benchmarkPax: 8, pricingMode: { kind: 'markup', rate: 0.15 }, platforms: original.platforms, currencies: original.currencies });
+  expect(versions[1]?.inputs.costs).toEqual(original.costs);
 });
+
+it('只让最后一次选择的历史版本写入草稿、产品和提示', async () => {
+  await db.delete();
+  await db.open();
+  const productA = await productRepository.create({ code: 'RACE-A', name: '竞态产品 A', tags: [] });
+  const productB = await productRepository.create({ code: 'RACE-B', name: '竞态产品 B', tags: [] });
+  const inputV1 = { ...createRaceDraft(14), customMaxSellable: 12 };
+  const inputV2 = { ...createRaceDraft(26), customMaxSellable: 24 };
+  const v1 = await versionRepository.saveSnapshot(productA.id, '较早选择', inputV1, calculatePricing(inputV1));
+  const v2Stored = await versionRepository.saveSnapshot(productA.id, '最后选择', inputV2, calculatePricing(inputV2));
+  const v2 = { ...v2Stored, productId: productB.id };
+  const firstRequest = deferred<typeof v1 | undefined>();
+  const lastRequest = deferred<typeof v2 | undefined>();
+  const get = vi.fn((id: string) => id === v1.id ? firstRequest.promise : lastRequest.promise);
+  const listSpy = vi.fn((productId: string) => versionRepository.list(productId));
+  const versionStore = { ...versionRepository, get, list: listSpy };
+
+  render(<App versionStore={versionStore} />);
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  const productACard = (await screen.findByText('竞态产品 A')).closest('article')!;
+  fireEvent.click(productACard.querySelector('button')!);
+  const copyButtons = await screen.findAllByRole('button', { name: '复制为新版本' });
+  fireEvent.click(copyButtons[1]!);
+  fireEvent.click(copyButtons[0]!);
+
+  await act(async () => { lastRequest.resolve(v2); await lastRequest.promise; });
+  expect(await screen.findByLabelText('车型核载人数')).toHaveValue('26');
+  expect(screen.getByText('已从 V2 创建可编辑草稿，原版本保持只读')).toBeVisible();
+  await act(async () => { firstRequest.resolve(v1); await firstRequest.promise; });
+  expect(screen.getByLabelText('车型核载人数')).toHaveValue('26');
+  expect(screen.queryByText('已从 V1 创建可编辑草稿，原版本保持只读')).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '保存当前草稿' }));
+  await waitFor(() => expect(listSpy).toHaveBeenLastCalledWith(productB.id));
+});
+
+function createRaceDraft(capacity: number): PricingInput {
+  return {
+    capacity,
+    season: 'peak',
+    benchmarkPax: 5,
+    pricingMode: { kind: 'fixed', netUnitQuote: 500 },
+    costs: [],
+    platforms: [{ id: 'direct', name: '直销', feeRate: 0 }],
+    currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }]
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
