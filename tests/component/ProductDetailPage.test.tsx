@@ -40,8 +40,6 @@ it('按最新版本优先显示时间线，并从持久化快照展示完整只�
     currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }, { code: 'EUR', symbol: '€', cnyPerUnit: 8.25 }]
   };
   const storedResults = calculatePricing(input);
-  storedResults.tiers[0]!.profit = 123456;
-  storedResults.platforms[0]!.currencyPrices.EUR = 987.65;
   const v1 = await versionRepository.saveSnapshot(product.id, '初版报价', input, storedResults);
   const v2 = await versionRepository.saveSnapshot(product.id, '暑期调价', input, storedResults);
   const onOpenDraftFromVersion = vi.fn();
@@ -68,8 +66,8 @@ it('按最新版本优先显示时间线，并从持久化快照展示完整只�
   expect(within(readonly).getByRole('row', { name: '历史 OTA 23.00%' })).toBeVisible();
   expect(within(readonly).getByRole('row', { name: 'EUR € 8.25 CNY' })).toBeVisible();
   expect(within(readonly).getByRole('heading', { name: '1～10人逐档盈亏' })).toBeVisible();
-  expect(within(readonly).getByText('¥123,456')).toBeVisible();
-  expect(within(readonly).getByRole('row', { name: /历史 OTA 23\.00% .*€987\.65/ })).toBeVisible();
+  expect(within(readonly).getByText('-¥1,120')).toBeVisible();
+  expect(within(readonly).getByRole('row', { name: /历史 OTA 23\.00% .*€107\.04/ })).toBeVisible();
   expect(within(readonly).queryByRole('textbox')).not.toBeInTheDocument();
   expect(within(readonly).queryByRole('combobox')).not.toBeInTheDocument();
   expect(within(readonly).queryByRole('radio')).not.toBeInTheDocument();

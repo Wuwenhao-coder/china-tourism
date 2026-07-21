@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { productRepository } from '../../db/productRepository';
 import type { ProductRecord } from '../../domain/library/types';
+import { PLAN_PACKAGE_V1_LIMITS } from '../../domain/library/schemas';
 
 interface ProductRepository {
   create(input: Pick<ProductRecord, 'code' | 'name' | 'tags'>): PromiseLike<ProductRecord>;
@@ -86,14 +87,30 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
       setFormError('请输入产品编号和产品名称');
       return;
     }
+    const cleanCode = form.code.trim();
+    const cleanName = form.name.trim();
+    if (cleanCode.length > PLAN_PACKAGE_V1_LIMITS.maxStringLength) {
+      setCodeError(`产品编号不能超过${PLAN_PACKAGE_V1_LIMITS.maxStringLength}个字符`);
+      queueMicrotask(() => codeInputRef.current?.focus());
+      return;
+    }
+    if (cleanName.length > PLAN_PACKAGE_V1_LIMITS.maxStringLength) {
+      setFormError(`产品名称不能超过${PLAN_PACKAGE_V1_LIMITS.maxStringLength}个字符`);
+      return;
+    }
+    const tags = form.tags.split(/[，,]/).map((tag) => tag.trim()).filter(Boolean);
+    if (tags.length > PLAN_PACKAGE_V1_LIMITS.maxProductTags || tags.some((tag) => tag.length > PLAN_PACKAGE_V1_LIMITS.maxStringLength)) {
+      setFormError('产品标签数量或长度超过方案文件限制');
+      return;
+    }
     setSaving(true);
     setFormError('');
     setCodeError('');
     try {
       const created = await repository.create({
-        code: form.code.trim(),
-        name: form.name.trim(),
-        tags: form.tags.split(/[，,]/).map((tag) => tag.trim()).filter(Boolean)
+        code: cleanCode,
+        name: cleanName,
+        tags
       });
       setForm(null);
       await load();
@@ -152,8 +169,8 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
         <form className="card product-form" onSubmit={(event) => { event.preventDefault(); void saveProduct(); }}>
           <div className="section-heading"><div><h2>{form.source ? '复制产品' : '新建产品'}</h2><p>{form.source ? '填写新编号后创建独立产品，原产品不会改变。' : '创建后可将当前草稿保存为第一个版本。'}</p></div></div>
           <div className="form-grid">
-            <label>产品编号<input ref={codeInputRef} aria-label="产品编号" aria-invalid={codeError ? true : undefined} aria-describedby={codeError ? 'product-code-error' : undefined} value={form.code} onChange={(event) => { setCodeError(''); setForm({ ...form, code: event.target.value }); }} />{codeError && <span id="product-code-error" className="field-error" role="alert">{codeError}</span>}</label>
-            <label>产品名称<input aria-label="产品名称" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+            <label>产品编号<input ref={codeInputRef} aria-label="产品编号" maxLength={PLAN_PACKAGE_V1_LIMITS.maxStringLength + 1} aria-invalid={codeError ? true : undefined} aria-describedby={codeError ? 'product-code-error' : undefined} value={form.code} onChange={(event) => { setCodeError(''); setForm({ ...form, code: event.target.value }); }} />{codeError && <span id="product-code-error" className="field-error" role="alert">{codeError}</span>}</label>
+            <label>产品名称<input aria-label="产品名称" maxLength={PLAN_PACKAGE_V1_LIMITS.maxStringLength + 1} value={form.name} onChange={(event) => { setFormError(''); setForm({ ...form, name: event.target.value }); }} /></label>
             <label>标签<input aria-label="产品标签" value={form.tags} onChange={(event) => setForm({ ...form, tags: event.target.value })} /></label>
           </div>
           {formError && <p className="field-error" role="alert">{formError}</p>}

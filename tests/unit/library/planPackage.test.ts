@@ -228,11 +228,38 @@ describe('versioned product plan packages', () => {
     const v1 = await versionRepository.saveSnapshot(product.id, 'V1', inputs, calculatePricing(inputs));
     const v2 = await versionRepository.saveSnapshot(product.id, 'V2', inputs, calculatePricing(inputs));
 
-    const decoded = decodePlanPackage(await exportPlanPackage(product.id, [v2.id]));
+    const encoded = await exportPlanPackage(product.id, [v2.id]);
+    const decoded = decodePlanPackage(encoded);
 
     expect(decoded.product).toEqual(await db.products.get(product.id));
     expect(decoded.versions).toEqual([v2]);
     expect(decoded.versions).not.toContainEqual(v1);
+    expect(() => decodePlanPackage(encoded)).not.toThrow();
+  });
+
+  it('rejects exporting a legacy oversized snapshot with a Chinese error', async () => {
+    const product = await productRepository.create({ code: 'LEGACY-LARGE', name: '遗留超限产品', tags: [] });
+    const inputs = { ...pricingInput(), capacity: 503, customMaxSellable: 501 };
+    await db.pricingVersions.add({
+      ...planPackage().versions[0]!,
+      id: 'legacy-large-version',
+      productId: product.id,
+      inputs,
+      results: calculatePricing(inputs)
+    });
+
+    await expect(exportPlanPackage(product.id)).rejects.toThrow('文件过大或内容异常');
+  });
+
+  it('rejects exporting a legacy business-inconsistent snapshot', async () => {
+    const product = await productRepository.create({ code: 'LEGACY-BROKEN', name: '遗留损坏产品', tags: [] });
+    const version = structuredClone(planPackage().versions[0]!);
+    version.id = 'legacy-broken-version';
+    version.productId = product.id;
+    version.results.tiers[0]!.profit += 5;
+    await db.pricingVersions.add(version);
+
+    await expect(exportPlanPackage(product.id)).rejects.toThrow('方案文件业务数据不一致');
   });
 
   it('imports as a copy on a code conflict without overwriting products or historical versions', async () => {
@@ -280,6 +307,22 @@ describe('versioned product plan packages', () => {
       'SH-DT-001-COPY-6'
     ]);
     expect(new Set((await db.products.toArray()).map(({ code }) => code)).size).toBe(await db.products.count());
+  });
+
+  it('reserves suffix space for maximum-length conflict fields and keeps the copy re-exportable', async () => {
+    const source = planPackage();
+    source.product.code = 'C'.repeat(PLAN_PACKAGE_V1_LIMITS.maxStringLength);
+    source.product.name = '名'.repeat(PLAN_PACKAGE_V1_LIMITS.maxStringLength);
+    await productRepository.create({ code: source.product.code, name: '本机同编号产品', tags: [] });
+
+    const imported = await importPlanPackage(encodePlanPackage(source));
+
+    expect(imported.product.code).toHaveLength(PLAN_PACKAGE_V1_LIMITS.maxStringLength);
+    expect(imported.product.code).toMatch(/-COPY$/);
+    expect(imported.product.name).toHaveLength(PLAN_PACKAGE_V1_LIMITS.maxStringLength);
+    expect(imported.product.name).toMatch(/（导入副本）$/);
+    const reExported = await exportPlanPackage(imported.product.id);
+    expect(decodePlanPackage(reExported).product).toEqual(imported.product);
   });
 
   it('rolls back the product when version insertion fails', async () => {

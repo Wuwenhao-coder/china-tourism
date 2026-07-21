@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { db } from '../../src/renderer/db/database';
 import { productRepository } from '../../src/renderer/db/productRepository';
 import { ProductLibraryPage } from '../../src/renderer/features/products/ProductLibraryPage';
+import { PLAN_PACKAGE_V1_LIMITS } from '../../src/renderer/domain/library/schemas';
 
 beforeEach(async () => {
   await db.delete();
@@ -76,6 +77,22 @@ it('把重复产品编号映射为字段级中文错误，修改后可重试成�
   fireEvent.click(screen.getByRole('button', { name: '保存产品' }));
   expect(await screen.findByText('重复产品')).toBeVisible();
   expect((await productRepository.list(false)).map(({ code }) => code)).toContain('DUP-002');
+});
+
+it('提交前校验产品编号和名称的共享长度限制', async () => {
+  const tooLong = '长'.repeat(PLAN_PACKAGE_V1_LIMITS.maxStringLength + 1);
+  render(<ProductLibraryPage />);
+  fireEvent.click(screen.getByRole('button', { name: '新建产品' }));
+  fireEvent.change(screen.getByLabelText('产品编号'), { target: { value: tooLong } });
+  fireEvent.change(screen.getByLabelText('产品名称'), { target: { value: '有效产品' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存产品' }));
+  expect(await screen.findByText(`产品编号不能超过${PLAN_PACKAGE_V1_LIMITS.maxStringLength}个字符`)).toBeVisible();
+
+  fireEvent.change(screen.getByLabelText('产品编号'), { target: { value: 'VALID-CODE' } });
+  fireEvent.change(screen.getByLabelText('产品名称'), { target: { value: tooLong } });
+  fireEvent.click(screen.getByRole('button', { name: '保存产品' }));
+  expect(await screen.findByText(`产品名称不能超过${PLAN_PACKAGE_V1_LIMITS.maxStringLength}个字符`)).toBeVisible();
+  expect(await db.products.count()).toBe(0);
 });
 
 it('连续复制默认编号冲突时保留表单，改号后创建独立产品', async () => {

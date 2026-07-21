@@ -59,6 +59,38 @@ it('把详情页预留按钮接到单版本方案文件下载', async () => {
   expect(document.querySelector('a[download]')).not.toBeInTheDocument();
 });
 
+it('does not start a download when a legacy snapshot fails export validation', async () => {
+  await db.delete();
+  await db.open();
+  const product = await productRepository.create({ code: 'DOWNLOAD-INVALID', name: '异常历史方案', tags: [] });
+  const input = createRaceDraft(12);
+  const results = calculatePricing(input);
+  results.tiers[0]!.profit += 1;
+  await db.pricingVersions.add({
+    id: 'legacy-invalid-version',
+    productId: product.id,
+    versionNumber: 1,
+    name: '异常历史版本',
+    description: '',
+    createdAt: new Date().toISOString(),
+    schemaVersion: 1,
+    inputs: input,
+    results
+  });
+  const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click');
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:should-not-exist') });
+
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  fireEvent.click(within((await screen.findByText('异常历史方案')).closest('article')!).getByRole('button', { name: '查看版本' }));
+  fireEvent.click(await screen.findByRole('button', { name: '导出方案' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('导出方案失败：方案文件业务数据不一致');
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  expect(clickDownload).not.toHaveBeenCalled();
+  expect(document.querySelector('a[download]')).not.toBeInTheDocument();
+});
+
 it('releases the Blob URL and temporary anchor when the browser download click fails', async () => {
   await db.delete();
   await db.open();

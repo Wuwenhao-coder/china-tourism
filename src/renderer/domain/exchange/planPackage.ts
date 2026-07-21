@@ -34,9 +34,7 @@ export function encodePlanPackage(value: TourPlanPackage): string {
 }
 
 export function decodePlanPackage(text: string): TourPlanPackage {
-  if (text.length > PLAN_PACKAGE_V1_LIMITS.maxTextCharacters) {
-    throw new Error('文件过大或内容异常');
-  }
+  assertPlanPackageTextLength(text);
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -44,6 +42,10 @@ export function decodePlanPackage(text: string): TourPlanPackage {
     throw new Error('方案文件不是有效的 JSON');
   }
 
+  return validatePlanPackageValue(raw);
+}
+
+export function validatePlanPackageValue(raw: unknown): TourPlanPackage {
   if (isRecord(raw) && 'formatVersion' in raw && raw.formatVersion !== 1) {
     throw new Error('方案文件版本不受支持');
   }
@@ -67,6 +69,12 @@ export function decodePlanPackage(text: string): TourPlanPackage {
   return parsed.data;
 }
 
+export function assertPlanPackageTextLength(text: string) {
+  if (text.length > PLAN_PACKAGE_V1_LIMITS.maxTextCharacters) {
+    throw new Error('文件过大或内容异常');
+  }
+}
+
 export async function exportPlanPackage(productId: string, versionIds?: string[]): Promise<string> {
   const product = await db.products.get(productId);
   if (!product) {
@@ -82,13 +90,16 @@ export async function exportPlanPackage(productId: string, versionIds?: string[]
     throw new Error('核价版本不存在');
   }
 
-  return encodePlanPackage({
+  const value = validatePlanPackageValue({
     format: 'china-tourism-plan',
     formatVersion: 1,
     exportedAt: new Date().toISOString(),
     product,
     versions
   });
+  const text = encodePlanPackage(value);
+  assertPlanPackageTextLength(text);
+  return text;
 }
 
 export async function importPlanPackage(text: string): Promise<ImportedPlanPackage> {
@@ -103,7 +114,7 @@ export async function importPlanPackage(text: string): Promise<ImportedPlanPacka
       ...source.product,
       id: productId,
       code,
-      name: conflict ? `${source.product.name}（导入副本）` : source.product.name,
+      name: conflict ? appendWithinLimit(source.product.name, '（导入副本）') : source.product.name,
       createdAt: now,
       updatedAt: now
     };
@@ -113,6 +124,8 @@ export async function importPlanPackage(text: string): Promise<ImportedPlanPacka
       productId
     }));
 
+    const derived = validatePlanPackageValue({ ...source, product, versions });
+    assertPlanPackageTextLength(encodePlanPackage(derived));
     await db.products.add(product);
     for (const version of versions) {
       await db.pricingVersions.add(version);
@@ -122,14 +135,19 @@ export async function importPlanPackage(text: string): Promise<ImportedPlanPacka
 }
 
 async function availableCopyCode(sourceCode: string): Promise<string> {
-  const base = `${sourceCode}-COPY`;
-  let candidate = base;
-  let suffix = 2;
+  let copyNumber = 1;
+  let suffix = '-COPY';
+  let candidate = appendWithinLimit(sourceCode, suffix);
   while (await db.products.where('code').equals(candidate).first()) {
-    candidate = `${base}-${suffix}`;
-    suffix += 1;
+    copyNumber += 1;
+    suffix = `-COPY-${copyNumber}`;
+    candidate = appendWithinLimit(sourceCode, suffix);
   }
   return candidate;
+}
+
+function appendWithinLimit(value: string, suffix: string): string {
+  return `${value.slice(0, Math.max(0, PLAN_PACKAGE_V1_LIMITS.maxStringLength - suffix.length))}${suffix}`;
 }
 
 function assertVersionIntegrity(version: PricingVersionRecord) {

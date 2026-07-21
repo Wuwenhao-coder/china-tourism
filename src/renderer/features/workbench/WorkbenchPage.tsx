@@ -3,6 +3,7 @@ import { masterDataRepository } from '../../db/masterDataRepository';
 import type { CostTemplateRecord, CurrencyRecord, PlatformRecord, VehicleRecord } from '../../db/database';
 import { calculatePricing, type PricingResult } from '../../domain/pricing/calculator';
 import type { Season } from '../../domain/pricing/types';
+import { PLAN_PACKAGE_V1_LIMITS } from '../../domain/library/schemas';
 import { PlatformCurrencyTable } from '../results/PlatformCurrencyTable';
 import { SeasonComparison } from '../results/SeasonComparison';
 import { TierResultsTable } from '../results/TierResultsTable';
@@ -65,7 +66,8 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
   const [capacityText, setCapacityText] = useState(String(draft.capacity));
   const [maxSellableText, setMaxSellableText] = useState(String(draft.customMaxSellable ?? draft.capacity - 2));
   const [capacityError, setCapacityError] = useState<string | null>(null);
-  const [maxSellableError, setMaxSellableError] = useState<string | null>(null);
+  const initialMaxSellable = draft.customMaxSellable ?? draft.capacity - 2;
+  const [maxSellableError, setMaxSellableError] = useState<string | null>(initialMaxSellable > PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion ? `最大可售人数必须在1到${PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion}之间` : null);
   const [selectedMode, setSelectedMode] = useState<PricingModeKind>(draft.pricingMode.kind);
   const [modeTexts, setModeTexts] = useState({ markup: draft.pricingMode.kind === 'markup' ? String(draft.pricingMode.rate * 100) : '20', fixed: draft.pricingMode.kind === 'fixed' ? String(draft.pricingMode.netUnitQuote) : '' });
   const [modeErrors, setModeErrors] = useState<Partial<Record<PricingModeKind, string>>>({});
@@ -121,7 +123,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
     setSelectedVehicleId(id);
     const vehicle = vehicles.find((item) => item.id === id);
     if (!vehicle) return;
-    const limit = vehicle.capacity - 2;
+    const limit = Math.min(vehicle.capacity - 2, PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion);
     setCapacityText(String(vehicle.capacity)); setMaxSellableText(String(limit)); setCapacityError(null); setMaxSellableError(null);
     setDraft((current) => ({ ...current, capacity: vehicle.capacity, customMaxSellable: limit, benchmarkPax: Math.min(current.benchmarkPax, limit), costs: [{ id: 'vehicle-cost', name: '车辆费用', billingRule: 'fixed', quantity: 1, prices: { ...vehicle.prices } }, ...current.costs.filter((item) => item.id !== 'vehicle-cost')] }));
   };
@@ -131,7 +133,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
     const parsed = parseInteger(value);
     if (parsed === null || parsed <= 2) { setCapacityError('核载人数必须是大于2的整数'); return; }
     setCapacityError(null);
-    const limit = parsed - 2;
+    const limit = Math.min(parsed - 2, PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion);
     setMaxSellableText(String(limit)); setMaxSellableError(null);
     setDraft((current) => ({ ...current, capacity: parsed, customMaxSellable: limit, benchmarkPax: Math.min(current.benchmarkPax, limit) }));
   };
@@ -139,7 +141,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
   const updateMax = (value: string) => {
     setMaxSellableText(value);
     const parsed = parseInteger(value);
-    const highest = draft.capacity - 2;
+    const highest = Math.min(draft.capacity - 2, PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion);
     if (parsed === null || parsed < 1 || parsed > highest) { setMaxSellableError(`最大可售人数必须在1到${highest}之间`); return; }
     setMaxSellableError(null);
     setDraft((current) => ({ ...current, customMaxSellable: parsed, benchmarkPax: Math.min(current.benchmarkPax, parsed) }));

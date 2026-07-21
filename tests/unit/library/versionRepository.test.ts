@@ -5,6 +5,7 @@ import { calculatePricing, type PricingInput, type PricingResult } from '../../.
 import { db } from '../../../src/renderer/db/database';
 import { productRepository } from '../../../src/renderer/db/productRepository';
 import { versionRepository } from '../../../src/renderer/db/versionRepository';
+import { PLAN_PACKAGE_V1_LIMITS } from '../../../src/renderer/domain/library/schemas';
 
 function createPricingInput(): PricingInput {
   return {
@@ -50,6 +51,30 @@ afterEach(async () => {
 });
 
 describe('product and pricing version repositories', () => {
+  it('rejects product and version text beyond shared package limits before writing', async () => {
+    const tooLong = 'X'.repeat(PLAN_PACKAGE_V1_LIMITS.maxStringLength + 1);
+
+    await expect(productRepository.create({ code: tooLong, name: '产品', tags: [] })).rejects.toThrow(`产品编号不能超过${PLAN_PACKAGE_V1_LIMITS.maxStringLength}个字符`);
+    await expect(productRepository.create({ code: 'TEXT-LIMIT', name: tooLong, tags: [] })).rejects.toThrow(`产品名称不能超过${PLAN_PACKAGE_V1_LIMITS.maxStringLength}个字符`);
+    expect(await db.products.count()).toBe(0);
+
+    const product = await productRepository.create({ code: 'VALID-TEXT', name: '有效产品', tags: [] });
+    const inputs = createPricingInput();
+    const results = createPricingResult();
+    await expect(versionRepository.saveSnapshot(product.id, tooLong, inputs, results)).rejects.toThrow(`版本名称不能超过${PLAN_PACKAGE_V1_LIMITS.maxStringLength}个字符`);
+    await expect(versionRepository.saveSnapshot(product.id, '有效名称', inputs, results, tooLong)).rejects.toThrow(`版本说明不能超过${PLAN_PACKAGE_V1_LIMITS.maxStringLength}个字符`);
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it('rejects saving a draft whose maximum tier exceeds the shared package limit', async () => {
+    const product = await productRepository.create({ code: 'TIER-LIMIT', name: '人数档限制', tags: [] });
+    const inputs = { ...createPricingInput(), capacity: 503, customMaxSellable: 501 };
+    const results = calculatePricing(inputs);
+
+    await expect(versionRepository.saveSnapshot(product.id, '超限版本', inputs, results)).rejects.toThrow('文件过大或内容异常');
+
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
   it('rejects a snapshot for a missing product without creating an orphan version', async () => {
     await expect(
       versionRepository.saveSnapshot('missing-product', 'Initial', createPricingInput(), createPricingResult())

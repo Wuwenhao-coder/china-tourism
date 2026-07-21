@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import type { VehicleRecord } from '../../src/renderer/db/database';
 import { WorkbenchPage } from '../../src/renderer/features/workbench/WorkbenchPage';
 import type { PricingDraft } from '../../src/renderer/features/workbench/usePricingDraft';
+import { PLAN_PACKAGE_V1_LIMITS } from '../../src/renderer/domain/library/schemas';
 
 const vehicles: VehicleRecord[] = [
   { id: 'bus-22', name: '22座中巴', capacity: 22, prices: { low: 1600, peak: 1800, superPeak: 2200 }, enabled: true },
@@ -111,6 +112,19 @@ it('keeps invalid capacity and limit text local and converges benchmark after a 
   fireEvent.change(limit, { target: { value: '16' } });
   expect(screen.queryByText('最大可售人数必须在1到20之间')).not.toBeInTheDocument();
   expect(screen.getByLabelText('定价基准人数')).toHaveValue('16');
+});
+
+it('caps the editable pricing tier range at the shared package limit', () => {
+  let latestDraft: PricingDraft | undefined;
+  render(<WorkbenchPage repository={repository} onDraftChange={(draft) => { latestDraft = draft; }} />);
+
+  fireEvent.change(screen.getByLabelText('车型核载人数'), { target: { value: '503' } });
+  expect(screen.getByLabelText('最大可售人数')).toHaveValue(String(PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion));
+  expect(screen.getByText(`计算范围：1～${PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion}人`)).toBeVisible();
+
+  fireEvent.change(screen.getByLabelText('最大可售人数'), { target: { value: '501' } });
+  expect(screen.getByText(`最大可售人数必须在1到${PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion}之间`)).toBeVisible();
+  expect(latestDraft?.customMaxSellable).toBe(PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion);
 });
 
 it('validates cost quantity and seasonal prices without replacing the last valid draft values', async () => {
