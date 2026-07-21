@@ -9,8 +9,6 @@ it('opens on the pricing workbench', () => {
 
 it('opens the settings page from the navigation', () => {
   render(<App />);
-
   fireEvent.click(screen.getByRole('button', { name: '基础资料' }));
-
-  expect(screen.getByRole('heading', { name: '基础资料' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: '基础资料设置' })).toBeVisible();
 });

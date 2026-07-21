@@ -1,42 +1,73 @@
 :root {
-  font-family: "Microsoft YaHei UI", system-ui, sans-serif;
-  color: #172033;
-  background: #f4f6fa;
+  font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  color: #24324a;
+  background: #f3f6fb;
+  font-synthesis: none;
 }
 
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 1024px; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
 
-body {
-  margin: 0;
-}
+.app-shell { min-height: 100vh; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+.side-nav { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 26px 18px; color: #fff; background: linear-gradient(180deg, #132445, #19345d); }
+.brand { display: grid; gap: 4px; margin: 0 8px 34px; }
+.brand span { color: #8ed6c1; font-size: 13px; font-weight: 700; letter-spacing: .18em; }
+.brand strong { font-size: 20px; }
+.side-nav nav { display: grid; gap: 8px; }
+.side-nav nav button { border: 0; border-radius: 10px; padding: 12px 14px; color: #dbe7fa; text-align: left; background: transparent; }
+.side-nav nav button:hover, .side-nav nav button.active { color: #fff; background: rgba(255, 255, 255, .14); }
+.side-note { margin: auto 8px 0; color: #aebed8; font-size: 12px; line-height: 1.6; }
+.app-shell main { min-width: 0; padding: 30px clamp(28px, 4vw, 58px) 60px; }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
+.page { width: min(1180px, 100%); margin: 0 auto; }
+.page-header { display: flex; justify-content: space-between; margin-bottom: 22px; }
+.page-header h1 { margin: 2px 0 8px; color: #172640; font-size: 30px; }
+.page-header p, .section-heading p, .season-card p { margin: 0; color: #66758c; line-height: 1.55; }
+.eyebrow { color: #20816d !important; font-size: 12px; font-weight: 800; letter-spacing: .14em; }
+.card { margin-bottom: 18px; padding: 22px; border: 1px solid #e0e7f0; border-radius: 15px; background: #fff; box-shadow: 0 5px 18px rgba(26, 52, 91, .05); }
+.section-heading, .season-card { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.section-heading { margin-bottom: 18px; }
+.section-heading h2, .season-card h2 { margin: 0 0 5px; color: #1e304d; font-size: 18px; }
 
-.app-shell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: 180px 1fr;
-}
+.form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+label { display: grid; gap: 7px; color: #33435d; font-size: 13px; font-weight: 650; }
+input, select { width: 100%; min-height: 40px; border: 1px solid #cad4e2; border-radius: 8px; padding: 8px 10px; color: #24324a; background: #fff; outline: none; }
+input:focus, select:focus { border-color: #238b76; box-shadow: 0 0 0 3px rgba(35, 139, 118, .12); }
+.field-help { color: #66758c; font-size: 12px; font-weight: 400; }
+.field-error, .row-error { color: #b43b44; font-size: 12px; }
 
-.app-shell aside {
-  background: #172033;
-  padding: 20px 12px;
-}
+.segmented { display: inline-flex; border-radius: 10px; padding: 4px; background: #eef3f8; }
+.segmented button { border: 0; border-radius: 7px; padding: 9px 18px; color: #53647d; background: transparent; }
+.segmented button[aria-pressed="true"] { color: #fff; background: #238b76; }
+.status-badge, .disabled-badge { display: inline-block; border-radius: 99px; padding: 4px 9px; color: #8b5a09; font-size: 12px; font-weight: 700; background: #fff2cc; }
+.cost-editor .section-heading { margin-top: 4px; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { padding: 10px; color: #6a7890; font-size: 12px; text-align: left; background: #f6f8fb; }
+td { border-top: 1px solid #e8edf4; padding: 10px; vertical-align: top; }
+td input, td select { min-width: 110px; }
+.empty-cell { padding: 28px; color: #78869a; text-align: center; }
 
-.app-shell aside button {
-  display: block;
-  width: 100%;
-  margin-bottom: 8px;
-  padding: 10px;
-}
+.pricing-mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 260px)); gap: 12px; margin-bottom: 16px; }
+.choice-card { display: flex; align-items: center; gap: 10px; border: 1px solid #d9e1eb; border-radius: 10px; padding: 13px; }
+.choice-card:has(input:checked) { border-color: #238b76; background: #f1faf7; }
+.choice-card input { width: auto; min-height: auto; }
+.single-field { max-width: 340px; }
 
-.app-shell main {
-  padding: 24px;
+.settings-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+.settings-tabs button { border: 0; border-radius: 9px 9px 0 0; padding: 11px 18px; color: #52627b; background: #e8edf4; }
+.settings-tabs button[aria-selected="true"] { color: #fff; background: #238b76; }
+.settings-panel { margin-top: 0; border-top-left-radius: 4px; }
+.primary-button, .secondary-button, .row-actions button { border: 0; border-radius: 8px; padding: 9px 13px; color: #fff; background: #238b76; }
+.secondary-button { color: #238b76; background: #e8f6f2; }
+.row-actions { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.row-actions .text-button { color: #56657a; background: #eef2f6; }
+.row-actions .danger { color: #a43f47; background: #fff0f1; }
+.row-error { display: block; margin-top: 6px; max-width: 190px; }
+.notice { border-radius: 8px; padding: 10px 12px; color: #216b5c; background: #e9f7f3; }
+
+@media (max-width: 1100px) {
+  .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
