@@ -1,6 +1,14 @@
 import { db } from '../../db/database';
+import { calculatePricing, type PlatformResult, type PricingResult, type TierResult } from '../pricing/calculator';
 import type { PricingVersionRecord, ProductRecord } from '../library/types';
-import { planPackageHeaderSchema, tourPlanPackageSchema } from '../library/schemas';
+import {
+  PLAN_PACKAGE_LIMIT_ISSUE,
+  PLAN_PACKAGE_V1_LIMITS,
+  planPackageHeaderSchema,
+  tourPlanPackageSchema
+} from '../library/schemas';
+
+export const PLAN_PACKAGE_V1_RESULT_TOLERANCE = 1e-8;
 
 export interface TourPlanPackage {
   format: 'china-tourism-plan';
@@ -26,6 +34,9 @@ export function encodePlanPackage(value: TourPlanPackage): string {
 }
 
 export function decodePlanPackage(text: string): TourPlanPackage {
+  if (text.length > PLAN_PACKAGE_V1_LIMITS.maxTextCharacters) {
+    throw new Error('文件过大或内容异常');
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -45,7 +56,13 @@ export function decodePlanPackage(text: string): TourPlanPackage {
 
   const parsed = tourPlanPackageSchema.safeParse(raw);
   if (!parsed.success) {
+    if (parsed.error.issues.some(isSafetyLimitIssue)) {
+      throw new Error('文件过大或内容异常');
+    }
     throw new Error('方案文件内容不完整或已损坏');
+  }
+  for (const version of parsed.data.versions) {
+    assertVersionIntegrity(version);
   }
   return parsed.data;
 }
@@ -97,15 +114,15 @@ export async function importPlanPackage(text: string): Promise<ImportedPlanPacka
     }));
 
     await db.products.add(product);
-    if (versions.length > 0) {
-      await db.pricingVersions.bulkAdd(versions);
+    for (const version of versions) {
+      await db.pricingVersions.add(version);
     }
     return { product, versions };
   });
 }
 
 async function availableCopyCode(sourceCode: string): Promise<string> {
-  const base = `${sourceCode}-COPY-${Date.now()}`;
+  const base = `${sourceCode}-COPY`;
   let candidate = base;
   let suffix = 2;
   while (await db.products.where('code').equals(candidate).first()) {
@@ -113,6 +130,80 @@ async function availableCopyCode(sourceCode: string): Promise<string> {
     suffix += 1;
   }
   return candidate;
+}
+
+function assertVersionIntegrity(version: PricingVersionRecord) {
+  if (
+    !hasUnique(version.inputs.costs.map(({ id }) => id)) ||
+    !hasUnique(version.inputs.platforms.map(({ id }) => id)) ||
+    !hasUnique(version.inputs.currencies.map(({ code }) => code))
+  ) {
+    throw new Error('方案文件业务数据不一致');
+  }
+
+  let expected: PricingResult;
+  try {
+    expected = calculatePricing(version.inputs);
+  } catch {
+    throw new Error('方案文件业务数据不一致');
+  }
+  if (!pricingResultsMatch(expected, version.results)) {
+    throw new Error('方案文件业务数据不一致');
+  }
+}
+
+function pricingResultsMatch(expected: PricingResult, actual: PricingResult): boolean {
+  if (
+    expected.maxSellable !== actual.maxSellable ||
+    expected.breakEvenPax !== actual.breakEvenPax ||
+    !numbersMatch(expected.benchmarkUnitCost, actual.benchmarkUnitCost) ||
+    !numbersMatch(expected.netUnitQuote, actual.netUnitQuote) ||
+    expected.tiers.length !== actual.tiers.length ||
+    expected.platforms.length !== actual.platforms.length
+  ) {
+    return false;
+  }
+  if (!expected.tiers.every((tier, index) => tierMatches(tier, actual.tiers[index]))) {
+    return false;
+  }
+
+  const actualPlatforms = new Map(actual.platforms.map((platform) => [platform.id, platform]));
+  if (actualPlatforms.size !== actual.platforms.length) return false;
+  return expected.platforms.every((platform) => platformMatches(platform, actualPlatforms.get(platform.id)));
+}
+
+function tierMatches(expected: TierResult, actual: TierResult | undefined): boolean {
+  return actual !== undefined &&
+    expected.pax === actual.pax &&
+    expected.status === actual.status &&
+    numbersMatch(expected.totalCost, actual.totalCost) &&
+    numbersMatch(expected.unitCost, actual.unitCost) &&
+    numbersMatch(expected.netRevenue, actual.netRevenue) &&
+    numbersMatch(expected.profit, actual.profit);
+}
+
+function platformMatches(expected: PlatformResult, actual: PlatformResult | undefined): boolean {
+  if (!actual || expected.name !== actual.name || !numbersMatch(expected.feeRate, actual.feeRate) || !numbersMatch(expected.cnyPrice, actual.cnyPrice)) {
+    return false;
+  }
+  const expectedCurrencies = Object.keys(expected.currencyPrices).sort();
+  const actualCurrencies = Object.keys(actual.currencyPrices).sort();
+  return expectedCurrencies.length === actualCurrencies.length &&
+    expectedCurrencies.every((code, index) => code === actualCurrencies[index] && numbersMatch(expected.currencyPrices[code]!, actual.currencyPrices[code]!));
+}
+
+function numbersMatch(expected: number, actual: number): boolean {
+  return Math.abs(expected - actual) <= PLAN_PACKAGE_V1_RESULT_TOLERANCE;
+}
+
+function hasUnique(values: string[]): boolean {
+  return new Set(values).size === values.length;
+}
+
+function isSafetyLimitIssue(issue: { code: string; message: string }): boolean {
+  const origin = (issue as { origin?: string }).origin;
+  return issue.message === PLAN_PACKAGE_LIMIT_ISSUE ||
+    issue.code === 'too_big' && (origin === 'string' || origin === 'array');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

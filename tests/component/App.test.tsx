@@ -39,7 +39,11 @@ it('把详情页预留按钮接到单版本方案文件下载', async () => {
   const product = await productRepository.create({ code: 'DOWNLOAD-001', name: '下载方案', tags: [] });
   const input = createRaceDraft(12);
   await versionRepository.saveSnapshot(product.id, '下载版本', input, calculatePricing(input));
-  const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const filenames: string[] = [];
+  const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.isConnected).toBe(true);
+    filenames.push(this.download);
+  });
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:plan-package') });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
 
@@ -50,6 +54,80 @@ it('把详情页预留按钮接到单版本方案文件下载', async () => {
 
   await waitFor(() => expect(clickDownload).toHaveBeenCalledOnce());
   expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:plan-package');
+  expect(filenames).toEqual([expect.stringMatching(/^tour-plan-[0-9a-f-]+\.json$/)]);
+  expect(document.querySelector('a[download]')).not.toBeInTheDocument();
+});
+
+it('releases the Blob URL and temporary anchor when the browser download click fails', async () => {
+  await db.delete();
+  await db.open();
+  const product = await productRepository.create({ code: 'DOWNLOAD-FAIL', name: '下载失败方案', tags: [] });
+  const input = createRaceDraft(12);
+  await versionRepository.saveSnapshot(product.id, '下载失败版本', input, calculatePricing(input));
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    expect(this.isConnected).toBe(true);
+    throw new Error('浏览器拒绝下载');
+  });
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:failed-package') });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  fireEvent.click(within((await screen.findByText('下载失败方案')).closest('article')!).getByRole('button', { name: '查看版本' }));
+  fireEvent.click(await screen.findByRole('button', { name: '导出方案' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('导出方案失败：浏览器拒绝下载');
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:failed-package');
+  expect(document.querySelector('a[download]')).not.toBeInTheDocument();
+});
+
+it('cleans up each independent Blob URL across repeated exports', async () => {
+  await db.delete();
+  await db.open();
+  const product = await productRepository.create({ code: 'DOWNLOAD-TWICE', name: '重复下载方案', tags: [] });
+  const input = createRaceDraft(12);
+  await versionRepository.saveSnapshot(product.id, '重复下载版本', input, calculatePricing(input));
+  const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  const createUrl = vi.fn().mockReturnValueOnce('blob:first-package').mockReturnValueOnce('blob:second-package');
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createUrl });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  fireEvent.click(within((await screen.findByText('重复下载方案')).closest('article')!).getByRole('button', { name: '查看版本' }));
+  const exportButton = await screen.findByRole('button', { name: '导出方案' });
+  fireEvent.click(exportButton);
+  await waitFor(() => expect(clickDownload).toHaveBeenCalledTimes(1));
+  fireEvent.click(exportButton);
+
+  await waitFor(() => expect(clickDownload).toHaveBeenCalledTimes(2));
+  expect(URL.revokeObjectURL).toHaveBeenNthCalledWith(1, 'blob:first-package');
+  expect(URL.revokeObjectURL).toHaveBeenNthCalledWith(2, 'blob:second-package');
+  expect(document.querySelector('a[download]')).not.toBeInTheDocument();
+});
+
+it('sanitizes an unexpected persisted version id before using it as a download filename', async () => {
+  await db.delete();
+  await db.open();
+  const product = await productRepository.create({ code: 'DOWNLOAD-SAFE', name: '安全文件名', tags: [] });
+  const input = createRaceDraft(12);
+  const stored = await versionRepository.saveSnapshot(product.id, '异常 ID 版本', input, calculatePricing(input));
+  await db.pricingVersions.delete(stored.id);
+  await db.pricingVersions.add({ ...stored, id: '../unsafe\\version' });
+  const filenames: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { filenames.push(this.download); });
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:safe-name') });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  fireEvent.click(within((await screen.findByText('安全文件名')).closest('article')!).getByRole('button', { name: '查看版本' }));
+  fireEvent.click(await screen.findByRole('button', { name: '导出方案' }));
+
+  await waitFor(() => expect(filenames).toHaveLength(1));
+  expect(filenames[0]).toMatch(/^tour-plan-[A-Za-z0-9_-]+\.json$/);
+  expect(filenames[0]).not.toMatch(/[./\\]{2}/);
 });
 
 it('opens a complete historical draft and saves edits as a new immutable version', async () => {

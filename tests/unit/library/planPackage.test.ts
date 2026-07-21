@@ -4,6 +4,8 @@ import { db } from '../../../src/renderer/db/database';
 import { productRepository } from '../../../src/renderer/db/productRepository';
 import { versionRepository } from '../../../src/renderer/db/versionRepository';
 import { calculatePricing, type PricingInput } from '../../../src/renderer/domain/pricing/calculator';
+import * as librarySchemas from '../../../src/renderer/domain/library/schemas';
+import { PLAN_PACKAGE_V1_LIMITS } from '../../../src/renderer/domain/library/schemas';
 import {
   decodePlanPackage,
   encodePlanPackage,
@@ -54,6 +56,12 @@ function planPackage(): TourPlanPackage {
   };
 }
 
+function withTwoVersions(): TourPlanPackage {
+  const source = planPackage();
+  source.versions.push({ ...structuredClone(source.versions[0]!), id: 'v2', versionNumber: 2, name: '第二版' });
+  return source;
+}
+
 beforeEach(async () => {
   await db.delete();
   await db.open();
@@ -65,6 +73,24 @@ afterEach(async () => {
 });
 
 describe('versioned product plan packages', () => {
+  it('exports centralized version 1 safety limits for file, text, strings and nested collections', () => {
+    expect(librarySchemas).toHaveProperty('PLAN_PACKAGE_V1_LIMITS');
+    const limits = (librarySchemas as Record<string, unknown>).PLAN_PACKAGE_V1_LIMITS as Record<string, number>;
+    expect(limits).toMatchObject({
+      maxFileBytes: expect.any(Number),
+      maxTextCharacters: expect.any(Number),
+      maxVersions: expect.any(Number),
+      maxStringLength: expect.any(Number),
+      maxCostsPerVersion: expect.any(Number),
+      maxPlatformsPerVersion: expect.any(Number),
+      maxCurrenciesPerVersion: expect.any(Number),
+      maxTiersPerVersion: expect.any(Number),
+      maxResultPlatformsPerVersion: expect.any(Number),
+      maxCurrencyPricesPerPlatform: expect.any(Number)
+    });
+    expect(Object.isFrozen(limits)).toBe(true);
+  });
+
   it('round-trips the complete versioned package with deterministic top-level keys', () => {
     const source = planPackage();
     const encoded = encodePlanPackage(source);
@@ -79,6 +105,73 @@ describe('versioned product plan packages', () => {
     expect(() => decodePlanPackage('{"format":"china-tourism-plan","formatVersion":2}')).toThrow('方案文件版本不受支持');
   });
 
+  it('rejects text beyond the versioned character limit before parsing or writing', async () => {
+    await expect(importPlanPackage(' '.repeat(PLAN_PACKAGE_V1_LIMITS.maxTextCharacters + 1))).rejects.toThrow('文件过大或内容异常');
+    expect(await db.products.count()).toBe(0);
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it('rejects too many versions and overlong strings before writing', async () => {
+    const tooManyVersions = planPackage();
+    tooManyVersions.versions = Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxVersions + 1 }, (_, index) => ({
+      ...structuredClone(tooManyVersions.versions[0]!),
+      id: `v-${index + 1}`,
+      versionNumber: index + 1
+    }));
+    const overlongName = planPackage();
+    overlongName.product.name = '超'.repeat(PLAN_PACKAGE_V1_LIMITS.maxStringLength + 1);
+
+    await expect(importPlanPackage(encodePlanPackage(tooManyVersions))).rejects.toThrow('文件过大或内容异常');
+    await expect(importPlanPackage(encodePlanPackage(overlongName))).rejects.toThrow('文件过大或内容异常');
+    expect(await db.products.count()).toBe(0);
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it('caps capacity before integrity recalculation can allocate an oversized tier set', async () => {
+    const source = planPackage();
+    source.versions[0]!.inputs.capacity = PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion + 3;
+    delete source.versions[0]!.inputs.customMaxSellable;
+
+    await expect(importPlanPackage(encodePlanPackage(source))).rejects.toThrow('文件过大或内容异常');
+    expect(await db.products.count()).toBe(0);
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it.each([
+    ['成本', (source: TourPlanPackage) => {
+      const first = source.versions[0]!.inputs.costs[0]!;
+      source.versions[0]!.inputs.costs = Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxCostsPerVersion + 1 }, (_, index) => ({ ...structuredClone(first), id: `cost-${index}` }));
+    }],
+    ['输入平台', (source: TourPlanPackage) => {
+      const first = source.versions[0]!.inputs.platforms[0]!;
+      source.versions[0]!.inputs.platforms = Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxPlatformsPerVersion + 1 }, (_, index) => ({ ...first, id: `platform-${index}` }));
+    }],
+    ['输入币种', (source: TourPlanPackage) => {
+      const first = source.versions[0]!.inputs.currencies[0]!;
+      source.versions[0]!.inputs.currencies = Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxCurrenciesPerVersion + 1 }, (_, index) => ({ ...first, code: `C${index}` }));
+    }],
+    ['阶梯结果', (source: TourPlanPackage) => {
+      const first = source.versions[0]!.results.tiers[0]!;
+      source.versions[0]!.results.tiers = Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion + 1 }, (_, index) => ({ ...first, pax: index + 1 }));
+    }],
+    ['平台结果', (source: TourPlanPackage) => {
+      const first = source.versions[0]!.results.platforms[0]!;
+      source.versions[0]!.results.platforms = Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxResultPlatformsPerVersion + 1 }, (_, index) => ({ ...structuredClone(first), id: `result-${index}` }));
+    }],
+    ['平台币种报价', (source: TourPlanPackage) => {
+      source.versions[0]!.results.platforms[0]!.currencyPrices = Object.fromEntries(
+        Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxCurrencyPricesPerPlatform + 1 }, (_, index) => [`C${index}`, index + 1])
+      );
+    }]
+  ] as const)('rejects an oversized %s collection before writing', async (_label, mutate) => {
+    const source = planPackage();
+    mutate(source);
+
+    await expect(importPlanPackage(encodePlanPackage(source))).rejects.toThrow('文件过大或内容异常');
+    expect(await db.products.count()).toBe(0);
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
+
   it('rejects incomplete nested snapshots and unexpected malicious fields before any database write', async () => {
     const incomplete = JSON.parse(encodePlanPackage(planPackage())) as { versions: Array<Record<string, unknown>> };
     incomplete.versions[0] = { ...incomplete.versions[0], inputs: { capacity: 12 } };
@@ -89,6 +182,44 @@ describe('versioned product plan packages', () => {
     await expect(importPlanPackage(JSON.stringify(malicious))).rejects.toThrow('方案文件内容不完整或已损坏');
     expect(await db.products.count()).toBe(0);
     expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it.each([
+    ['越界输入', (source: TourPlanPackage) => { source.versions[0]!.inputs.benchmarkPax = 11; }],
+    ['最大可售人数超过核载减二', (source: TourPlanPackage) => { source.versions[0]!.inputs.customMaxSellable = 11; }],
+    ['篡改结果', (source: TourPlanPackage) => { source.versions[0]!.results.tiers[0]!.profit += 1; }],
+    ['缺失 tier', (source: TourPlanPackage) => { source.versions[0]!.results.tiers.pop(); }],
+    ['重复 tier', (source: TourPlanPackage) => { source.versions[0]!.results.tiers[1] = structuredClone(source.versions[0]!.results.tiers[0]!); }],
+    ['平台币种不一致', (source: TourPlanPackage) => { delete source.versions[0]!.results.platforms[0]!.currencyPrices.USD; }]
+  ] as const)('rejects business-inconsistent package data: %s', async (_label, mutate) => {
+    const source = planPackage();
+    mutate(source);
+
+    await expect(importPlanPackage(encodePlanPackage(source))).rejects.toThrow('方案文件业务数据不一致');
+    expect(await db.products.count()).toBe(0);
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it.each([
+    ['非法季节枚举', (source: TourPlanPackage) => { source.versions[0]!.inputs.season = 'monsoon' as PricingInput['season']; }],
+    ['达到 100% 的平台费率', (source: TourPlanPackage) => { source.versions[0]!.inputs.platforms[0]!.feeRate = 1; }],
+    ['非正数汇率', (source: TourPlanPackage) => { source.versions[0]!.inputs.currencies[0]!.cnyPerUnit = 0; }]
+  ] as const)('rejects invalid input constraints before writing: %s', async (_label, mutate) => {
+    const source = planPackage();
+    mutate(source);
+
+    await expect(importPlanPackage(encodePlanPackage(source))).rejects.toThrow('方案文件内容不完整或已损坏');
+    expect(await db.products.count()).toBe(0);
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it('accepts floating point noise within the declared result tolerance without rewriting the snapshot', async () => {
+    const source = planPackage();
+    source.versions[0]!.results.tiers[0]!.profit += 1e-10;
+
+    const imported = await importPlanPackage(encodePlanPackage(source));
+
+    expect(imported.versions[0]!.results.tiers[0]!.profit).toBe(source.versions[0]!.results.tiers[0]!.profit);
   });
 
   it('exports only the requested immutable version with the current product', async () => {
@@ -114,7 +245,7 @@ describe('versioned product plan packages', () => {
     const imported = await importPlanPackage(encodePlanPackage(source));
 
     expect(imported.product.id).not.toBe(source.product.id);
-    expect(imported.product.code).toMatch(/^SH-DT-001-COPY-\d+(?:-\d+)?$/);
+    expect(imported.product.code).toBe('SH-DT-001-COPY');
     expect(imported.product.name).toBe('上海市区精品一日游（导入副本）');
     expect(imported.versions).toHaveLength(1);
     expect(imported.versions[0]).toMatchObject({
@@ -130,13 +261,55 @@ describe('versioned product plan packages', () => {
     expect(await db.pricingVersions.count()).toBe(2);
   });
 
+  it('uses deterministic copy suffixes across existing candidates, repeated imports and concurrent imports', async () => {
+    await productRepository.create({ code: 'SH-DT-001', name: '原产品', tags: [] });
+    await productRepository.create({ code: 'SH-DT-001-COPY', name: '已有副本', tags: [] });
+    await productRepository.create({ code: 'SH-DT-001-COPY-2', name: '已有副本 2', tags: [] });
+
+    const sequentialA = await importPlanPackage(encodePlanPackage(planPackage()));
+    const sequentialB = await importPlanPackage(encodePlanPackage(planPackage()));
+    const concurrent = await Promise.all([
+      importPlanPackage(encodePlanPackage(planPackage())),
+      importPlanPackage(encodePlanPackage(planPackage()))
+    ]);
+
+    expect([sequentialA.product.code, sequentialB.product.code, ...concurrent.map(({ product }) => product.code)]).toEqual([
+      'SH-DT-001-COPY-3',
+      'SH-DT-001-COPY-4',
+      'SH-DT-001-COPY-5',
+      'SH-DT-001-COPY-6'
+    ]);
+    expect(new Set((await db.products.toArray()).map(({ code }) => code)).size).toBe(await db.products.count());
+  });
+
   it('rolls back the product when version insertion fails', async () => {
-    const addVersions = vi.spyOn(db.pricingVersions, 'bulkAdd').mockRejectedValueOnce(new Error('模拟版本写入失败'));
+    const addVersion = vi.spyOn(db.pricingVersions, 'add').mockRejectedValueOnce(new Error('模拟版本写入失败'));
 
     await expect(importPlanPackage(encodePlanPackage(planPackage()))).rejects.toThrow('模拟版本写入失败');
 
-    expect(addVersions).toHaveBeenCalledOnce();
+    expect(addVersion).toHaveBeenCalledOnce();
     expect(await db.products.count()).toBe(0);
     expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it('rolls back a real first version write when the second version fails and preserves the prior database snapshot', async () => {
+    const local = await productRepository.create({ code: 'LOCAL-001', name: '本机产品', tags: [] });
+    const localInput = pricingInput();
+    await versionRepository.saveSnapshot(local.id, '本机 V1', localInput, calculatePricing(localInput));
+    const productsBefore = await db.products.toArray();
+    const versionsBefore = await db.pricingVersions.toArray();
+    const originalAdd = db.pricingVersions.add.bind(db.pricingVersions);
+    let calls = 0;
+    vi.spyOn(db.pricingVersions, 'add').mockImplementation((record) => {
+      calls += 1;
+      if (calls === 2) return originalAdd(record).then(() => { throw new Error('第二版写入失败'); });
+      return originalAdd(record);
+    });
+
+    await expect(importPlanPackage(encodePlanPackage(withTwoVersions()))).rejects.toThrow('第二版写入失败');
+
+    expect(calls).toBe(2);
+    expect(await db.products.toArray()).toEqual(productsBefore);
+    expect(await db.pricingVersions.toArray()).toEqual(versionsBefore);
   });
 });

@@ -1,8 +1,26 @@
 import { z } from 'zod';
 
+export const PLAN_PACKAGE_V1_LIMITS = Object.freeze({
+  maxFileBytes: 5 * 1024 * 1024,
+  maxTextCharacters: 5 * 1024 * 1024,
+  maxVersions: 100,
+  maxStringLength: 2_000,
+  maxProductTags: 50,
+  maxCostsPerVersion: 200,
+  maxPlatformsPerVersion: 50,
+  maxCurrenciesPerVersion: 50,
+  maxTiersPerVersion: 500,
+  maxResultPlatformsPerVersion: 50,
+  maxCurrencyPricesPerPlatform: 50
+});
+
+export const PLAN_PACKAGE_LIMIT_ISSUE = 'PLAN_PACKAGE_V1_SAFETY_LIMIT';
+
 const finiteNumberSchema = z.number().finite();
 const positiveIntegerSchema = z.number().int().positive();
 const nonNegativeNumberSchema = finiteNumberSchema.nonnegative();
+const limitedStringSchema = z.string().max(PLAN_PACKAGE_V1_LIMITS.maxStringLength);
+const requiredLimitedStringSchema = limitedStringSchema.min(1);
 
 export const planPackageHeaderSchema = z.object({
   format: z.literal('china-tourism-plan'),
@@ -11,13 +29,13 @@ export const planPackageHeaderSchema = z.object({
 });
 
 export const productRecordSchema = z.object({
-  id: z.string().min(1),
-  code: z.string().min(1),
-  name: z.string().min(1),
-  tags: z.array(z.string()),
-  archivedAt: z.string().nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string()
+  id: requiredLimitedStringSchema,
+  code: requiredLimitedStringSchema,
+  name: requiredLimitedStringSchema,
+  tags: z.array(limitedStringSchema).max(PLAN_PACKAGE_V1_LIMITS.maxProductTags),
+  archivedAt: limitedStringSchema.nullable(),
+  createdAt: limitedStringSchema,
+  updatedAt: limitedStringSchema
 }).strict();
 
 const seasonalPricesSchema = z.object({
@@ -27,10 +45,10 @@ const seasonalPricesSchema = z.object({
 }).strict();
 
 const costItemSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
+  id: requiredLimitedStringSchema,
+  name: requiredLimitedStringSchema,
   billingRule: z.enum(['fixed', 'perTraveler']),
-  quantity: nonNegativeNumberSchema,
+  quantity: positiveIntegerSchema,
   prices: seasonalPricesSchema
 }).strict();
 
@@ -40,27 +58,31 @@ const pricingModeSchema = z.discriminatedUnion('kind', [
 ]);
 
 const platformInputSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
+  id: requiredLimitedStringSchema,
+  name: requiredLimitedStringSchema,
   feeRate: finiteNumberSchema.min(0).lt(1)
 }).strict();
 
 const currencyInputSchema = z.object({
-  code: z.string().min(1),
-  symbol: z.string(),
+  code: requiredLimitedStringSchema,
+  symbol: limitedStringSchema,
   cnyPerUnit: finiteNumberSchema.positive()
 }).strict();
 
 export const pricingInputSchema = z.object({
-  capacity: positiveIntegerSchema,
+  capacity: z.number().int().min(3),
   customMaxSellable: positiveIntegerSchema.optional(),
   season: z.enum(['low', 'peak', 'superPeak']),
   benchmarkPax: positiveIntegerSchema,
   pricingMode: pricingModeSchema,
-  costs: z.array(costItemSchema),
-  platforms: z.array(platformInputSchema),
-  currencies: z.array(currencyInputSchema)
-}).strict();
+  costs: z.array(costItemSchema).max(PLAN_PACKAGE_V1_LIMITS.maxCostsPerVersion),
+  platforms: z.array(platformInputSchema).max(PLAN_PACKAGE_V1_LIMITS.maxPlatformsPerVersion),
+  currencies: z.array(currencyInputSchema).max(PLAN_PACKAGE_V1_LIMITS.maxCurrenciesPerVersion)
+}).strict().superRefine((value, context) => {
+  if ((value.customMaxSellable ?? value.capacity - 2) > PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion) {
+    context.addIssue({ code: 'custom', path: ['customMaxSellable'], message: PLAN_PACKAGE_LIMIT_ISSUE });
+  }
+});
 
 const tierResultSchema = z.object({
   pax: positiveIntegerSchema,
@@ -72,11 +94,14 @@ const tierResultSchema = z.object({
 }).strict();
 
 const platformResultSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
+  id: requiredLimitedStringSchema,
+  name: requiredLimitedStringSchema,
   feeRate: finiteNumberSchema.min(0).lt(1),
   cnyPrice: finiteNumberSchema,
-  currencyPrices: z.record(z.string(), finiteNumberSchema)
+  currencyPrices: z.record(requiredLimitedStringSchema, finiteNumberSchema).refine(
+    (prices) => Object.keys(prices).length <= PLAN_PACKAGE_V1_LIMITS.maxCurrencyPricesPerPlatform,
+    { message: PLAN_PACKAGE_LIMIT_ISSUE }
+  )
 }).strict();
 
 export const pricingResultSchema = z.object({
@@ -84,17 +109,17 @@ export const pricingResultSchema = z.object({
   benchmarkUnitCost: finiteNumberSchema,
   netUnitQuote: finiteNumberSchema,
   breakEvenPax: positiveIntegerSchema.nullable(),
-  tiers: z.array(tierResultSchema),
-  platforms: z.array(platformResultSchema)
+  tiers: z.array(tierResultSchema).max(PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion),
+  platforms: z.array(platformResultSchema).max(PLAN_PACKAGE_V1_LIMITS.maxResultPlatformsPerVersion)
 }).strict();
 
 export const pricingVersionRecordSchema = z.object({
-  id: z.string().min(1),
-  productId: z.string().min(1),
+  id: requiredLimitedStringSchema,
+  productId: requiredLimitedStringSchema,
   versionNumber: positiveIntegerSchema,
-  name: z.string().min(1),
-  description: z.string(),
-  createdAt: z.string(),
+  name: requiredLimitedStringSchema,
+  description: limitedStringSchema,
+  createdAt: limitedStringSchema,
   schemaVersion: z.literal(1),
   inputs: pricingInputSchema,
   results: pricingResultSchema
@@ -102,7 +127,7 @@ export const pricingVersionRecordSchema = z.object({
 
 export const tourPlanPackageSchema = planPackageHeaderSchema.extend({
   product: productRecordSchema,
-  versions: z.array(pricingVersionRecordSchema)
+  versions: z.array(pricingVersionRecordSchema).max(PLAN_PACKAGE_V1_LIMITS.maxVersions)
 }).strict().superRefine((value, context) => {
   const versionNumbers = new Set<number>();
   for (const [index, version] of value.versions.entries()) {

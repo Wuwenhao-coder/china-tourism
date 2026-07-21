@@ -119,7 +119,7 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
   const exportVersion = async (productId: string, versionId: string) => {
     try {
       const text = await exportPlanPackage(productId, [versionId]);
-      downloadTextFile(text, `tour-plan-${versionId}.json`);
+      downloadTextFile(text, planPackageFilename(versionId));
       setOperationError(undefined);
       setNotice('方案文件已导出，可复制到另一台电脑导入。');
     } catch (caught) {
@@ -171,6 +171,16 @@ function downloadTextFile(text: string, filename: string) {
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
+  try {
+    document.body.append(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
+}
+
+function planPackageFilename(versionId: string) {
+  const safeId = versionId.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 100) || 'version';
+  return `tour-plan-${safeId}.json`;
 }
