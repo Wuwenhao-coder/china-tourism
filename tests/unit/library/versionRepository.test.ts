@@ -1,9 +1,44 @@
 import 'fake-indexeddb/auto';
 import Dexie, { type Table } from 'dexie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { calculatePricing, type PricingInput, type PricingResult } from '../../../src/renderer/domain/pricing/calculator';
 import { db } from '../../../src/renderer/db/database';
 import { productRepository } from '../../../src/renderer/db/productRepository';
 import { versionRepository } from '../../../src/renderer/db/versionRepository';
+
+function createPricingInput(): PricingInput {
+  return {
+    capacity: 12,
+    season: 'peak',
+    benchmarkPax: 8,
+    pricingMode: { kind: 'markup', rate: 0.2 },
+    costs: [
+      {
+        id: 'coach',
+        name: 'Coach',
+        billingRule: 'fixed',
+        quantity: 1,
+        prices: { low: 1600, peak: 1800, superPeak: 2200 }
+      },
+      {
+        id: 'ticket',
+        name: 'Museum ticket',
+        billingRule: 'perTraveler',
+        quantity: 1,
+        prices: { low: 80, peak: 100, superPeak: 120 }
+      }
+    ],
+    platforms: [{ id: 'ota', name: 'OTA', feeRate: 0.1 }],
+    currencies: [
+      { code: 'CNY', symbol: '¥', cnyPerUnit: 1 },
+      { code: 'USD', symbol: '$', cnyPerUnit: 7.2 }
+    ]
+  };
+}
+
+function createPricingResult(): PricingResult {
+  return calculatePricing(createPricingInput());
+}
 
 beforeEach(async () => {
   await db.delete();
@@ -15,40 +50,87 @@ afterEach(async () => {
 });
 
 describe('product and pricing version repositories', () => {
-  it('appends V2 and leaves V1 unchanged', async () => {
+  it('rejects a snapshot for a missing product without creating an orphan version', async () => {
+    await expect(
+      versionRepository.saveSnapshot('missing-product', 'Initial', createPricingInput(), createPricingResult())
+    ).rejects.toThrow('产品不存在');
+
+    expect(await db.pricingVersions.count()).toBe(0);
+  });
+
+  it('rejects copying an orphan version without adding another version', async () => {
+    const orphan = {
+      id: crypto.randomUUID(),
+      productId: 'missing-product',
+      versionNumber: 1,
+      name: 'Orphan',
+      description: '',
+      createdAt: new Date().toISOString(),
+      schemaVersion: 1 as const,
+      inputs: createPricingInput(),
+      results: createPricingResult()
+    };
+    await db.pricingVersions.add(orphan);
+
+    await expect(versionRepository.copyAsNewVersion(orphan.id, 'Copied orphan')).rejects.toThrow('产品不存在');
+    expect(await db.pricingVersions.count()).toBe(1);
+  });
+
+  it('rejects archive and restore for a missing product', async () => {
+    await expect(productRepository.archive('missing-product')).rejects.toThrow('产品不存在');
+    await expect(productRepository.restore('missing-product')).rejects.toThrow('产品不存在');
+  });
+
+  it('appends an independent V2 while V1 remains a complete immutable snapshot', async () => {
     const product = await productRepository.create({
       code: 'SH-DT-001',
       name: '上海市区精品一日游',
-      tags: []
+      tags: ['city', 'museum']
     });
-    const v1 = await versionRepository.saveSnapshot(
-      product.id,
-      '初始核价',
-      { marker: 'v1' } as never,
-      { breakEvenPax: 8 } as never
-    );
-    const v2 = await versionRepository.copyAsNewVersion(v1.id, '调整门票');
+    const inputs = createPricingInput();
+    const results = createPricingResult();
+    const v1 = await versionRepository.saveSnapshot(product.id, 'Initial pricing', inputs, results, 'Original plan');
+    const expectedV1 = structuredClone(v1);
 
-    expect(v1.versionNumber).toBe(1);
-    expect(v2.versionNumber).toBe(2);
-    expect((await versionRepository.get(v1.id))?.inputs).toEqual({ marker: 'v1' });
+    inputs.costs[0]!.prices.peak = 9999;
+    inputs.platforms[0]!.feeRate = 0.5;
+    inputs.currencies[1]!.cnyPerUnit = 99;
+    results.tiers[1]!.profit = -9999;
+    results.platforms[0]!.currencyPrices.USD = 0;
+
+    const v2 = await versionRepository.copyAsNewVersion(v1.id, 'Ticket adjusted');
+    v2.inputs.costs[0]!.prices.peak = 7777;
+    v2.results.tiers[1]!.profit = 7777;
+
+    const storedV1 = await versionRepository.get(v1.id);
+    const versions = await versionRepository.list(product.id);
+
+    expect(storedV1).toEqual(expectedV1);
+    expect(storedV1).toMatchObject({
+      id: v1.id,
+      versionNumber: 1,
+      name: 'Initial pricing',
+      description: 'Original plan',
+      results: expectedV1.results
+    });
+    expect(versions).toHaveLength(2);
+    expect(versions.map((version) => version.versionNumber)).toEqual([1, 2]);
+    expect(v2.id).not.toBe(v1.id);
+    expect((await versionRepository.get(v2.id))?.inputs).toEqual(expectedV1.inputs);
+    expect((await versionRepository.get(v2.id))?.results).toEqual(expectedV1.results);
   });
 
-  it('persists a cloned snapshot when the caller later mutates its input', async () => {
-    const product = await productRepository.create({
-      code: 'SH-DT-002',
-      name: '快照测试产品',
-      tags: []
-    });
-    const inputs = { marker: 'before-save' } as never;
-    const results = { breakEvenPax: 8 } as never;
+  it('enforces one version number per product and serializes concurrent snapshots', async () => {
+    const product = await productRepository.create({ code: 'SH-DT-002', name: 'Constraint product', tags: [] });
+    const snapshots = await Promise.all([
+      versionRepository.saveSnapshot(product.id, 'Concurrent A', createPricingInput(), createPricingResult()),
+      versionRepository.saveSnapshot(product.id, 'Concurrent B', createPricingInput(), createPricingResult())
+    ]);
 
-    const version = await versionRepository.saveSnapshot(product.id, '初始核价', inputs, results);
-    (inputs as { marker: string }).marker = 'after-save';
-    (results as { breakEvenPax: number }).breakEvenPax = 99;
-
-    expect((await versionRepository.get(version.id))?.inputs).toEqual({ marker: 'before-save' });
-    expect((await versionRepository.get(version.id))?.results).toEqual({ breakEvenPax: 8 });
+    expect(snapshots.map((snapshot) => snapshot.versionNumber).sort()).toEqual([1, 2]);
+    await expect(
+      db.pricingVersions.add({ ...snapshots[0]!, id: crypto.randomUUID() })
+    ).rejects.toThrow();
   });
 
   it('keeps product codes unique', async () => {

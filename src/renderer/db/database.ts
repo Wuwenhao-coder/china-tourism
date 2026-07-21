@@ -84,7 +84,7 @@ class PricingDatabase extends Dexie {
       platforms: 'id,name,enabled',
       currencies: 'code,enabled',
       products: 'id,&code,name,archivedAt,updatedAt',
-      pricingVersions: 'id,[productId+versionNumber],productId,createdAt'
+      pricingVersions: 'id,&[productId+versionNumber],productId,createdAt'
     });
     this.on('populate', (transaction) =>
       Promise.all([

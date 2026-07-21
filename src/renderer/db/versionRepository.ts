@@ -10,6 +10,11 @@ async function saveSnapshot(
   description = ''
 ) {
   return db.transaction('rw', db.products, db.pricingVersions, async () => {
+    const product = await db.products.get(productId);
+    if (!product) {
+      throw new Error('产品不存在');
+    }
+
     const existing = await db.pricingVersions.where('productId').equals(productId).sortBy('versionNumber');
     const record: PricingVersionRecord = {
       id: crypto.randomUUID(),
