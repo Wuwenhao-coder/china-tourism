@@ -34,6 +34,28 @@ it('reads a local JSON package and reports the imported product', async () => {
   expect(screen.getByRole('button', { name: '已导入' })).toBeDisabled();
 });
 
+it('uses the native text-file bridge and validates selected content before import', async () => {
+  const onImport = vi.fn(async () => importedResult('native-product'));
+  const openTextFile = vi.fn().mockResolvedValue({ canceled: false, filePath: 'C:\\imports\\native-plan.json', text: '{"format":"china-tourism-plan"}' });
+  render(<ImportDialog onImport={onImport} onImported={() => undefined} onCancel={() => undefined} fileApi={{ openTextFile }} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '选择方案文件' }));
+  expect(await screen.findByText('已选择：native-plan.json')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
+
+  await waitFor(() => expect(openTextFile).toHaveBeenCalledWith({ filters: [{ name: '方案文件', extensions: ['json'] }] }));
+  expect(onImport).toHaveBeenCalledWith('{"format":"china-tourism-plan"}');
+});
+
+it('treats cancelling the native plan picker as normal feedback', async () => {
+  const openTextFile = vi.fn().mockResolvedValue({ canceled: true });
+  render(<ImportDialog onImported={() => undefined} onCancel={() => undefined} fileApi={{ openTextFile }} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '选择方案文件' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent('已取消选择方案文件');
+});
+
 it('shows import errors and keeps the selected file available for retry', async () => {
   const onImport = vi.fn().mockRejectedValueOnce(new Error('方案文件内容不完整或已损坏')).mockResolvedValue({
     product: { id: 'retry-product', code: 'RETRY', name: '重试成功', tags: [], archivedAt: null, createdAt: '', updatedAt: '' },

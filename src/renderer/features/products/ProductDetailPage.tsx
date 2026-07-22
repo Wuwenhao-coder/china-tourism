@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { db } from '../../db/database';
 import { versionRepository } from '../../db/versionRepository';
 import type { PricingVersionRecord, ProductRecord } from '../../domain/library/types';
+import { ExportActions, type ExportAction } from '../export/ExportActions';
 import { PlatformCurrencyTable } from '../results/PlatformCurrencyTable';
 import { TierResultsTable } from '../results/TierResultsTable';
 
@@ -23,9 +24,10 @@ interface ProductDetailPageProps {
   openingVersionId?: string;
   onExportPlan?(versionId: string): Promise<void>;
   onExportExcel?(versionId: string): Promise<void>;
+  getExportActions?(version: PricingVersionRecord): ExportAction[];
 }
 
-export function ProductDetailPage({ productId, repository = defaultRepository, onBack, onOpenDraftFromVersion, openingVersionId, onExportPlan, onExportExcel }: ProductDetailPageProps) {
+export function ProductDetailPage({ productId, repository = defaultRepository, onBack, onOpenDraftFromVersion, openingVersionId, onExportPlan, onExportExcel, getExportActions }: ProductDetailPageProps) {
   const [product, setProduct] = useState<ProductRecord>();
   const [versions, setVersions] = useState<PricingVersionRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,8 +71,12 @@ export function ProductDetailPage({ productId, repository = defaultRepository, o
               <div className="row-actions">
                 <button className="text-button" type="button" onClick={() => setReadonlyVersion(version)}>只读查看</button>
                 <button type="button" disabled={openingVersionId === version.id} onClick={() => onOpenDraftFromVersion(version.id)}>{openingVersionId === version.id ? '正在打开…' : '复制为新版本'}</button>
-                <button className="text-button" type="button" disabled={!onExportPlan} onClick={() => { if (onExportPlan) void onExportPlan(version.id); }}>{onExportPlan ? '导出方案' : '导出方案（后续开放）'}</button>
-                <button className="text-button" type="button" disabled={!onExportExcel} onClick={() => { if (onExportExcel) void onExportExcel(version.id); }}>{onExportExcel ? '导出 Excel' : '导出 Excel（后续开放）'}</button>
+                {getExportActions
+                  ? <ExportActions actions={getExportActions(version)} />
+                  : <>
+                    <button className="text-button" type="button" disabled={!onExportPlan} onClick={() => { if (onExportPlan) void onExportPlan(version.id); }}>{onExportPlan ? '导出方案' : '导出方案（后续开放）'}</button>
+                    <button className="text-button" type="button" disabled={!onExportExcel} onClick={() => { if (onExportExcel) void onExportExcel(version.id); }}>{onExportExcel ? '导出 Excel' : '导出 Excel（后续开放）'}</button>
+                  </>}
               </div>
             </article>
           ))}

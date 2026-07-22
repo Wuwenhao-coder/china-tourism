@@ -1,39 +1,72 @@
 import { useId, useState } from 'react';
 import { importPlanPackage, type ImportedPlanPackage } from '../../domain/exchange/planPackage';
-import { isPlanPackageFileByteLengthAllowed } from '../../domain/exchange/planPackageSize';
+import { assertPlanPackageTextSize, isPlanPackageFileByteLengthAllowed } from '../../domain/exchange/planPackageSize';
+import type { AppApi } from '../../../shared/contracts';
 
 interface ImportDialogProps {
   onImport?(text: string): Promise<ImportedPlanPackage>;
   onImported(result: ImportedPlanPackage): void;
   onCancel(): void;
+  fileApi?: Pick<AppApi, 'openTextFile'>;
 }
 
-export function ImportDialog({ onImport = importPlanPackage, onImported, onCancel }: ImportDialogProps) {
+const planFileFilters = [{ name: '方案文件', extensions: ['json'] }];
+
+function defaultFileApi(): Pick<AppApi, 'openTextFile'> | undefined {
+  return typeof window === 'undefined' ? undefined : window.appApi;
+}
+
+export function ImportDialog({ onImport = importPlanPackage, onImported, onCancel, fileApi = defaultFileApi() }: ImportDialogProps) {
   const titleId = useId();
   const [file, setFile] = useState<File>();
+  const [nativeText, setNativeText] = useState<string>();
+  const [selectedName, setSelectedName] = useState('');
+  const [selectionNotice, setSelectionNotice] = useState('');
   const [error, setError] = useState('');
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState(false);
 
   const submit = async () => {
-    if (!file || importing || imported) {
-      if (!file) setError('请选择要导入的 JSON 方案文件');
+    if ((!file && nativeText === undefined) || importing || imported) {
+      if (!file && nativeText === undefined) setError('请选择要导入的 JSON 方案文件');
       return;
     }
-    if (!isPlanPackageFileByteLengthAllowed(file.size)) {
+    if (file && !isPlanPackageFileByteLengthAllowed(file.size)) {
       setError('文件过大或内容异常');
       return;
     }
     setImporting(true);
     setError('');
     try {
-      const result = await onImport(await readFile(file));
+      const text = nativeText ?? await readFile(file!);
+      assertPlanPackageTextSize(text);
+      const result = await onImport(text);
       setImported(true);
       onImported(result);
     } catch (caught) {
       setError(`导入失败：${caught instanceof Error ? caught.message : '请检查文件后重试'}`);
     } finally {
       setImporting(false);
+    }
+  };
+
+  const chooseNativeFile = async () => {
+    if (!fileApi || importing || imported) return;
+    setError('');
+    setSelectionNotice('');
+    try {
+      const selected = await fileApi.openTextFile({ filters: planFileFilters });
+      if (selected.canceled) {
+        setSelectionNotice('已取消选择方案文件');
+        return;
+      }
+      if (!selected.text || !selected.filePath) throw new Error('无法读取方案文件');
+      assertPlanPackageTextSize(selected.text);
+      setFile(undefined);
+      setNativeText(selected.text);
+      setSelectedName(selected.filePath.split(/[\\/]/).at(-1) ?? '方案文件');
+    } catch (caught) {
+      setError(`读取方案文件失败：${caught instanceof Error ? caught.message : '请检查文件后重试'}`);
     }
   };
 
@@ -44,17 +77,19 @@ export function ImportDialog({ onImport = importPlanPackage, onImported, onCance
           <div><p className="eyebrow">本机文件交换</p><h2 id={titleId}>导入方案文件</h2></div>
         </div>
         <p>导入会创建新产品和新版本记录，不会覆盖本机已有数据。编号冲突时会自动创建导入副本。</p>
-        <label>
+        {fileApi && <button type="button" disabled={importing || imported} onClick={() => void chooseNativeFile()}>选择方案文件</button>}
+        <label style={fileApi ? { display: 'none' } : undefined}>
           选择方案文件
           <input
             type="file"
             accept=".json,application/json"
             aria-label="选择方案文件"
             disabled={importing || imported}
-            onChange={(event) => { setFile(event.target.files?.[0]); setError(''); }}
+            onChange={(event) => { const nextFile = event.target.files?.[0]; setFile(nextFile); setNativeText(undefined); setSelectedName(nextFile?.name ?? ''); setError(''); setSelectionNotice(''); }}
           />
         </label>
-        {file && <p className="field-hint">已选择：{file.name}</p>}
+        {selectedName && <p className="field-hint">已选择：{selectedName}</p>}
+        {selectionNotice && <p className="notice" role="status">{selectionNotice}</p>}
         {error && <p className="field-error" role="alert">{error}</p>}
         <div className="row-actions">
           <button type="submit" disabled={importing || imported}>

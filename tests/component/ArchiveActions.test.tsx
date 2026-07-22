@@ -54,6 +54,34 @@ it('明确说明恢复不会清空现有数据，完成后展示中文摘要并�
   expect(await screen.findByRole('status')).toHaveTextContent('恢复完成：新增 3 条，创建副本 2 条，跳过相同记录 1 条。现有数据未被清空或覆盖。');
 });
 
+it('uses the native bridge to save and safely merge a selected full backup', async () => {
+  const create = vi.fn().mockResolvedValue('{"backup":true}');
+  const restore = vi.fn().mockResolvedValue({ mode: 'merge', added: 1, copied: 0, skipped: 0, tables: {} });
+  const saveFile = vi.fn().mockResolvedValue({ canceled: false, filePath: 'C:\\backups\\full.json' });
+  const openTextFile = vi.fn().mockResolvedValue({ canceled: false, filePath: 'C:\\backups\\full.json', text: '{"backup":true}' });
+
+  render(<ProductLibraryPage backupActions={{ create, restore, download: vi.fn() }} fileApi={{ saveFile, openTextFile }} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '导出全量备份' }));
+  await waitFor(() => expect(saveFile).toHaveBeenCalledWith(expect.objectContaining({
+    filters: [{ name: '全量备份文件', extensions: ['json'] }],
+    data: new TextEncoder().encode('{"backup":true}')
+  })));
+  expect(await screen.findByRole('status')).toHaveTextContent('全量备份已保存');
+
+  fireEvent.click(screen.getByRole('button', { name: '选择全量备份文件' }));
+  await waitFor(() => expect(openTextFile).toHaveBeenCalledWith({ filters: [{ name: '全量备份文件', extensions: ['json'] }] }));
+  await waitFor(() => expect(restore).toHaveBeenCalledWith('{"backup":true}', 'merge'));
+});
+
+it('treats cancelling the native backup picker as normal feedback', async () => {
+  render(<ProductLibraryPage backupActions={{ create: vi.fn(), restore: vi.fn(), download: vi.fn() }} fileApi={{ saveFile: vi.fn(), openTextFile: vi.fn().mockResolvedValue({ canceled: true }) }} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '选择全量备份文件' }));
+
+  expect(await screen.findByText('已取消选择全量备份文件')).toHaveAttribute('role', 'status');
+});
+
 it('恢复失败时显示错误且不显示成功摘要', async () => {
   const restoreBackup = vi.fn().mockRejectedValue(new Error('备份已损坏'));
   const file = new File(['bad'], 'bad.json', { type: 'application/json' });

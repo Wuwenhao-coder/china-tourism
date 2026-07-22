@@ -4,7 +4,8 @@ import { productRepository } from '../../db/productRepository';
 import { createFullBackup, restoreFullBackup, type RestoreSummary } from '../../domain/exchange/fullBackup';
 import type { ProductRecord } from '../../domain/library/types';
 import { PLAN_PACKAGE_V1_LIMITS } from '../../domain/library/schemas';
-import { isPlanPackageFileByteLengthAllowed } from '../../domain/exchange/planPackageSize';
+import { assertPlanPackageTextSize, isPlanPackageFileByteLengthAllowed } from '../../domain/exchange/planPackageSize';
+import type { AppApi } from '../../../shared/contracts';
 
 interface ProductRepository {
   create(input: Pick<ProductRecord, 'code' | 'name' | 'tags'>): PromiseLike<ProductRecord>;
@@ -20,6 +21,7 @@ interface ProductLibraryPageProps {
   onUseProduct?(productId: string): void;
   onImportPlan?(): void;
   backupActions?: BackupActions;
+  fileApi?: Pick<AppApi, 'saveFile' | 'openTextFile'>;
 }
 
 interface BackupActions {
@@ -42,7 +44,13 @@ const defaultBackupActions: BackupActions = {
   download: downloadTextFile
 };
 
-export function ProductLibraryPage({ repository = productRepository, onOpenProduct, onUseProduct, onImportPlan, backupActions = defaultBackupActions }: ProductLibraryPageProps) {
+const backupFileFilters = [{ name: '全量备份文件', extensions: ['json'] }];
+
+function defaultFileApi(): Pick<AppApi, 'saveFile' | 'openTextFile'> | undefined {
+  return typeof window === 'undefined' ? undefined : window.appApi;
+}
+
+export function ProductLibraryPage({ repository = productRepository, onOpenProduct, onUseProduct, onImportPlan, backupActions = defaultBackupActions, fileApi = defaultFileApi() }: ProductLibraryPageProps) {
   const [tab, setTab] = useState<LibraryTab>('active');
   const [query, setQuery] = useState('');
   const [products, setProducts] = useState<ProductRecord[]>([]);
@@ -152,9 +160,36 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
     setRestoreNotice('');
     try {
       const text = await backupActions.create(APP_VERSION);
-      backupActions.download(text, `china-tourism-backup-${new Date().toISOString().slice(0, 10)}.json`);
+      const filename = `china-tourism-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      if (!fileApi) {
+        backupActions.download(text, filename);
+        return;
+      }
+      const saved = await fileApi.saveFile({
+        defaultName: filename,
+        filters: backupFileFilters,
+        data: new TextEncoder().encode(text)
+      });
+      setRestoreNotice(saved.canceled ? '已取消保存全量备份文件' : '全量备份已保存');
     } catch (caught) {
       setBackupError(`备份失败：${messageOf(caught)}`);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const restoreBackupText = async (text: string) => {
+    if (backupBusy) return;
+    assertPlanPackageTextSize(text);
+    setBackupBusy(true);
+    setBackupError('');
+    setRestoreNotice('');
+    try {
+      const summary = await backupActions.restore(text, 'merge');
+      setRestoreNotice(`恢复完成：新增 ${summary.added} 条，创建副本 ${summary.copied} 条，跳过相同记录 ${summary.skipped} 条。现有数据未被清空或覆盖。`);
+      await load(tabRef.current === 'archived');
+    } catch (caught) {
+      setBackupError(`恢复失败：${messageOf(caught)}`);
     } finally {
       setBackupBusy(false);
     }
@@ -167,17 +202,27 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
       setBackupError('文件过大或内容异常');
       return;
     }
-    setBackupBusy(true);
+    try {
+      await restoreBackupText(await readFile(file));
+    } catch (caught) {
+      setBackupError(`恢复失败：${messageOf(caught)}`);
+    }
+  };
+
+  const chooseNativeBackup = async () => {
+    if (!fileApi || backupBusy) return;
     setBackupError('');
     setRestoreNotice('');
     try {
-      const summary = await backupActions.restore(await readFile(file), 'merge');
-      setRestoreNotice(`恢复完成：新增 ${summary.added} 条，创建副本 ${summary.copied} 条，跳过相同记录 ${summary.skipped} 条。现有数据未被清空或覆盖。`);
-      await load(tabRef.current === 'archived');
+      const selected = await fileApi.openTextFile({ filters: backupFileFilters });
+      if (selected.canceled) {
+        setRestoreNotice('已取消选择全量备份文件');
+        return;
+      }
+      if (!selected.text) throw new Error('无法读取全量备份文件');
+      await restoreBackupText(selected.text);
     } catch (caught) {
       setBackupError(`恢复失败：${messageOf(caught)}`);
-    } finally {
-      setBackupBusy(false);
     }
   };
 
@@ -196,7 +241,8 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
 
       <div className="card library-backup-panel">
         <div className="section-heading"><div><h2>全量备份与恢复</h2><p>恢复只会安全合并，不会清空现有数据，也不会覆盖本机记录。</p></div></div>
-        <label>选择全量备份文件<input type="file" accept=".json,application/json" aria-label="选择全量备份文件" disabled={backupBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void restoreBackup(file); }} /></label>
+        {fileApi && <button type="button" disabled={backupBusy} onClick={() => void chooseNativeBackup()}>选择全量备份文件</button>}
+        <label style={fileApi ? { display: 'none' } : undefined}>选择全量备份文件<input type="file" accept=".json,application/json" aria-label="选择全量备份文件" disabled={backupBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void restoreBackup(file); }} /></label>
         {backupError && <p className="field-error" role="alert">{backupError}</p>}
         {restoreNotice && <p className="notice" role="status">{restoreNotice}</p>}
       </div>

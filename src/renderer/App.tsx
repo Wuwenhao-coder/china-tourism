@@ -1,8 +1,12 @@
 import { useRef, useState } from 'react';
 import { versionRepository } from './db/versionRepository';
+import { db } from './db/database';
 import { calculatePricing, type PricingInput, type PricingResult } from './domain/pricing/calculator';
 import { exportPlanPackage } from './domain/exchange/planPackage';
 import type { PricingVersionRecord } from './domain/library/types';
+import { buildPricingWorkbook } from './export/excel/buildPricingWorkbook';
+import { deriveSeasonResultsFromImmutableVersion } from './export/excel/seasonProjection';
+import type { ExportAction } from './features/export/ExportActions';
 import { ImportDialog } from './features/exchange/ImportDialog';
 import { ProductDetailPage } from './features/products/ProductDetailPage';
 import { ProductLibraryPage } from './features/products/ProductLibraryPage';
@@ -116,16 +120,32 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
     setPage('workbench');
   };
 
-  const exportVersion = async (productId: string, versionId: string) => {
-    try {
-      const text = await exportPlanPackage(productId, [versionId]);
-      downloadTextFile(text, planPackageFilename(versionId));
-      setOperationError(undefined);
-      setNotice('方案文件已导出，可复制到另一台电脑导入。');
-    } catch (caught) {
-      setOperationError({ message: `导出方案失败：${messageOf(caught)}`, retry: () => exportVersion(productId, versionId) });
+  const exportActionsForVersion = (productId: string, version: PricingVersionRecord): ExportAction[] => [
+    {
+      id: `plan-${version.id}`,
+      label: '导出方案',
+      defaultName: planPackageFilename(version.id),
+      filters: [{ name: '旅游方案文件', extensions: ['json'] }],
+      createData: async () => new TextEncoder().encode(await exportPlanPackage(productId, [version.id])),
+      savedMessage: '方案文件已保存，可复制到另一台电脑导入。'
+    },
+    {
+      id: `excel-${version.id}`,
+      label: '导出 Excel',
+      defaultName: excelFilename(version),
+      filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }],
+      createData: async () => {
+        const product = await db.products.get(productId);
+        if (!product) throw new Error('产品不存在或已删除');
+        return buildPricingWorkbook({
+          product,
+          version: structuredClone(version),
+          seasonResults: deriveSeasonResultsFromImmutableVersion(version)
+        });
+      },
+      savedMessage: 'Excel 核价表已保存。'
     }
-  };
+  ];
 
   return (
     <div className="app-shell">
@@ -152,7 +172,7 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
             />
           )}
           {page === 'products' && <ProductLibraryPage onOpenProduct={(productId) => { setDetailProductId(productId); navigate('product-detail'); }} onUseProduct={useProduct} onImportPlan={() => setShowImportDialog(true)} />}
-          {page === 'product-detail' && detailProductId && <ProductDetailPage productId={detailProductId} openingVersionId={openingVersionId} onBack={() => navigate('products')} onOpenDraftFromVersion={(versionId) => void openDraftFromVersion(versionId)} onExportPlan={(versionId) => exportVersion(detailProductId, versionId)} />}
+          {page === 'product-detail' && detailProductId && <ProductDetailPage productId={detailProductId} openingVersionId={openingVersionId} onBack={() => navigate('products')} onOpenDraftFromVersion={(versionId) => void openDraftFromVersion(versionId)} getExportActions={(version) => exportActionsForVersion(detailProductId, version)} />}
           {page === 'settings' && <SettingsPage />}
         </div>
         {saveDialog && <SaveVersionDialog nextVersion={saveDialog.nextVersion} onCancel={() => setSaveDialog(undefined)} onSave={(name, description) => saveCurrentDraftAsVersion(saveDialog.productId, name, description)} />}
@@ -166,21 +186,12 @@ function messageOf(caught: unknown) {
   return caught instanceof Error ? caught.message : '请稍后重试';
 }
 
-function downloadTextFile(text: string, filename: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  try {
-    document.body.append(anchor);
-    anchor.click();
-  } finally {
-    anchor.remove();
-    URL.revokeObjectURL(url);
-  }
-}
-
 function planPackageFilename(versionId: string) {
   const safeId = versionId.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 100) || 'version';
   return `tour-plan-${safeId}.json`;
+}
+
+function excelFilename(version: PricingVersionRecord) {
+  const safeName = version.name.replace(/[\\/:*?"<>|]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || `V${version.versionNumber}`;
+  return `tour-pricing-${safeName}-V${version.versionNumber}.xlsx`;
 }
