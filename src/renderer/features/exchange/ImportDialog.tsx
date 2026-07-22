@@ -22,6 +22,7 @@ export function ImportDialog({ onImport = importPlanPackage, onImported, onCance
   const [nativeText, setNativeText] = useState<string>();
   const [selectedName, setSelectedName] = useState('');
   const [selectionNotice, setSelectionNotice] = useState('');
+  const [pickerError, setPickerError] = useState('');
   const [error, setError] = useState('');
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState(false);
@@ -52,7 +53,7 @@ export function ImportDialog({ onImport = importPlanPackage, onImported, onCance
 
   const chooseNativeFile = async () => {
     if (!fileApi || importing || imported) return;
-    setError('');
+    setPickerError('');
     setSelectionNotice('');
     try {
       const selected = await fileApi.openTextFile({ filters: planFileFilters });
@@ -66,7 +67,7 @@ export function ImportDialog({ onImport = importPlanPackage, onImported, onCance
       setNativeText(selected.text);
       setSelectedName(selected.filePath.split(/[\\/]/).at(-1) ?? '方案文件');
     } catch (caught) {
-      setError(`读取方案文件失败：${caught instanceof Error ? caught.message : '请检查文件后重试'}`);
+      setPickerError(`读取方案文件失败：${caught instanceof Error ? caught.message : '请检查文件后重试'}`);
     }
   };
 
@@ -85,11 +86,12 @@ export function ImportDialog({ onImport = importPlanPackage, onImported, onCance
             accept=".json,application/json"
             aria-label="选择方案文件"
             disabled={importing || imported}
-            onChange={(event) => { const nextFile = event.target.files?.[0]; setFile(nextFile); setNativeText(undefined); setSelectedName(nextFile?.name ?? ''); setError(''); setSelectionNotice(''); }}
+            onChange={(event) => { const nextFile = event.target.files?.[0]; setFile(nextFile); setNativeText(undefined); setSelectedName(nextFile?.name ?? ''); setError(''); setPickerError(''); setSelectionNotice(''); }}
           />
         </label>
         {selectedName && <p className="field-hint">已选择：{selectedName}</p>}
         {selectionNotice && <p className="notice" role="status">{selectionNotice}</p>}
+        {pickerError && <p className="field-error" role="alert">{pickerError}<button className="text-button" type="button" disabled={importing || imported} onClick={() => void chooseNativeFile()}>重新选择方案文件</button></p>}
         {error && <p className="field-error" role="alert">{error}</p>}
         <div className="row-actions">
           <button type="submit" disabled={importing || imported}>

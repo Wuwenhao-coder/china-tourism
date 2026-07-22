@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { openSelectedTextFile, writeSelectedFile } from '../../../src/main/ipc/fileDialogs';
+import { openSelectedTextFile, registerFileDialogHandlers, writeSelectedFile } from '../../../src/main/ipc/fileDialogs';
+import type { OpenTextFileRequest, SaveFileRequest } from '../../../src/shared/contracts';
 
 it('does not write when the save dialog is cancelled', async () => {
   const write = vi.fn();
@@ -28,3 +29,121 @@ it('does not read a selected text file that exceeds the safety limit', async () 
 
   expect(read).not.toHaveBeenCalled();
 });
+
+it('rejects an untrusted frame before calling a privileged dialog operation', async () => {
+  const harness = ipcHarness();
+  const save = vi.fn();
+  registerFileDialogHandlers(harness.ipcMain, {
+    getExpectedWebContents: () => harness.expectedSender,
+    getExpectedMainFrameUrl: () => 'file:///app/index.html',
+    saveFile: save,
+    openTextFile: vi.fn()
+  });
+
+  await expect(harness.handlers.get('file:save')!(
+    { sender: {}, senderFrame: { isMainFrame: true, url: 'file:///app/index.html' } },
+    validSaveRequest()
+  )).rejects.toThrow('无权访问本机文件功能');
+
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('rejects malformed save payloads before opening a native dialog', async () => {
+  const harness = ipcHarness();
+  const save = vi.fn();
+  registerFileDialogHandlers(harness.ipcMain, {
+    getExpectedWebContents: () => harness.expectedSender,
+    getExpectedMainFrameUrl: () => 'file:///app/index.html',
+    saveFile: save,
+    openTextFile: vi.fn()
+  });
+
+  await expect(harness.handlers.get('file:save')!(harness.trustedEvent, {
+    ...validSaveRequest(),
+    defaultName: '../unsafe.xlsx',
+    data: [80, 75]
+  })).rejects.toThrow('文件请求无效');
+
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('accepts only the expected top-level frame shape for a valid save request', async () => {
+  const harness = ipcHarness();
+  const save = vi.fn().mockResolvedValue({ canceled: true });
+  registerFileDialogHandlers(harness.ipcMain, {
+    getExpectedWebContents: () => harness.expectedSender,
+    getExpectedMainFrameUrl: () => 'file:///app/index.html',
+    saveFile: save,
+    openTextFile: vi.fn()
+  });
+
+  await expect(harness.handlers.get('file:save')!(harness.trustedEvent, validSaveRequest())).resolves.toEqual({ canceled: true });
+
+  expect(save).toHaveBeenCalledWith(validSaveRequest());
+});
+
+it('rejects a child frame even when it belongs to the expected web contents', async () => {
+  const harness = ipcHarness();
+  const save = vi.fn();
+  registerFileDialogHandlers(harness.ipcMain, {
+    getExpectedWebContents: () => harness.expectedSender,
+    getExpectedMainFrameUrl: () => 'file:///app/index.html',
+    saveFile: save,
+    openTextFile: vi.fn()
+  });
+
+  await expect(harness.handlers.get('file:save')!({
+    sender: harness.expectedSender,
+    senderFrame: { parent: {}, frameTreeNodeId: 42, url: 'file:///app/index.html' }
+  }, validSaveRequest())).rejects.toThrow('无权访问本机文件功能');
+
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('rejects malformed open filters and replaces old handlers on registration', async () => {
+  const harness = ipcHarness();
+  const open = vi.fn();
+  registerFileDialogHandlers(harness.ipcMain, {
+    getExpectedWebContents: () => harness.expectedSender,
+    getExpectedMainFrameUrl: () => 'file:///app/index.html',
+    saveFile: vi.fn(),
+    openTextFile: open
+  });
+  registerFileDialogHandlers(harness.ipcMain, {
+    getExpectedWebContents: () => harness.expectedSender,
+    getExpectedMainFrameUrl: () => 'file:///app/index.html',
+    saveFile: vi.fn(),
+    openTextFile: open
+  });
+
+  await expect(harness.handlers.get('file:open-text')!(harness.trustedEvent, {
+    filters: [{ name: 'bad', extensions: ['.json'] }]
+  })).rejects.toThrow('文件请求无效');
+
+  expect(harness.removed).toEqual(['file:save', 'file:open-text', 'file:save', 'file:open-text']);
+  expect(open).not.toHaveBeenCalled();
+});
+
+function validSaveRequest(): SaveFileRequest {
+  return {
+    defaultName: 'pricing.xlsx',
+    filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }],
+    data: new Uint8Array([80, 75, 3, 4])
+  };
+}
+
+function ipcHarness() {
+  const expectedSender = { mainFrame: { frameTreeNodeId: 42 } };
+  const handlers = new Map<string, (event: unknown, request: unknown) => Promise<unknown>>();
+  const removed: string[] = [];
+  return {
+    expectedSender,
+    handlers,
+    removed,
+    trustedEvent: { sender: expectedSender, senderFrame: { parent: null, frameTreeNodeId: 42, url: 'file:///app/index.html' } },
+    ipcMain: {
+      handle(channel: string, handler: (event: unknown, request: unknown) => Promise<unknown>) { handlers.set(channel, handler); },
+      removeHandler(channel: string) { removed.push(channel); handlers.delete(channel); }
+    }
+  };
+}

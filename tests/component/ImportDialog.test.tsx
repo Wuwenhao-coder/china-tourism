@@ -56,6 +56,18 @@ it('treats cancelling the native plan picker as normal feedback', async () => {
   expect(await screen.findByRole('status')).toHaveTextContent('已取消选择方案文件');
 });
 
+it('retries a failed native plan picker and keeps the successful selection', async () => {
+  const openTextFile = vi.fn().mockRejectedValueOnce(new Error('文件被占用')).mockResolvedValue({ canceled: false, filePath: 'C:\\imports\\retry.json', text: '{"format":"china-tourism-plan"}' });
+  render(<ImportDialog onImported={() => undefined} onCancel={() => undefined} fileApi={{ openTextFile }} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '选择方案文件' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('读取方案文件失败：文件被占用');
+  fireEvent.click(screen.getByRole('button', { name: '重新选择方案文件' }));
+
+  await waitFor(() => expect(openTextFile).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText('已选择：retry.json')).toBeVisible();
+});
+
 it('shows import errors and keeps the selected file available for retry', async () => {
   const onImport = vi.fn().mockRejectedValueOnce(new Error('方案文件内容不完整或已损坏')).mockResolvedValue({
     product: { id: 'retry-product', code: 'RETRY', name: '重试成功', tags: [], archivedAt: null, createdAt: '', updatedAt: '' },

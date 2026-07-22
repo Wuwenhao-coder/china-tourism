@@ -30,6 +30,12 @@ interface BackupActions {
   download(text: string, filename: string): void;
 }
 
+interface RetryableBackupError {
+  message: string;
+  retryLabel: string;
+  retry(): Promise<void>;
+}
+
 interface ProductFormState {
   source?: ProductRecord;
   code: string;
@@ -62,7 +68,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
   const [saving, setSaving] = useState(false);
   const [codeError, setCodeError] = useState('');
   const [backupBusy, setBackupBusy] = useState(false);
-  const [backupError, setBackupError] = useState('');
+  const [backupError, setBackupError] = useState<RetryableBackupError>();
   const [restoreNotice, setRestoreNotice] = useState('');
   const codeInputRef = useRef<HTMLInputElement>(null);
   const tabRef = useRef(tab);
@@ -156,7 +162,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
   const exportBackup = async () => {
     if (backupBusy) return;
     setBackupBusy(true);
-    setBackupError('');
+    setBackupError(undefined);
     setRestoreNotice('');
     try {
       const text = await backupActions.create(APP_VERSION);
@@ -172,7 +178,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
       });
       setRestoreNotice(saved.canceled ? '已取消保存全量备份文件' : '全量备份已保存');
     } catch (caught) {
-      setBackupError(`备份失败：${messageOf(caught)}`);
+      setBackupError({ message: `备份失败：${messageOf(caught)}`, retryLabel: '重试导出全量备份', retry: exportBackup });
     } finally {
       setBackupBusy(false);
     }
@@ -180,16 +186,16 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
 
   const restoreBackupText = async (text: string) => {
     if (backupBusy) return;
-    assertPlanPackageTextSize(text);
     setBackupBusy(true);
-    setBackupError('');
+    setBackupError(undefined);
     setRestoreNotice('');
     try {
+      assertPlanPackageTextSize(text);
       const summary = await backupActions.restore(text, 'merge');
       setRestoreNotice(`恢复完成：新增 ${summary.added} 条，创建副本 ${summary.copied} 条，跳过相同记录 ${summary.skipped} 条。现有数据未被清空或覆盖。`);
       await load(tabRef.current === 'archived');
     } catch (caught) {
-      setBackupError(`恢复失败：${messageOf(caught)}`);
+      setBackupError({ message: `恢复失败：${messageOf(caught)}`, retryLabel: '重试恢复全量备份', retry: () => restoreBackupText(text) });
     } finally {
       setBackupBusy(false);
     }
@@ -199,19 +205,19 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
     if (!file || backupBusy) return;
     if (!isPlanPackageFileByteLengthAllowed(file.size)) {
       setRestoreNotice('');
-      setBackupError('文件过大或内容异常');
+      setBackupError({ message: '文件过大或内容异常', retryLabel: '重试恢复全量备份', retry: () => restoreBackup(file) });
       return;
     }
     try {
       await restoreBackupText(await readFile(file));
     } catch (caught) {
-      setBackupError(`恢复失败：${messageOf(caught)}`);
+      setBackupError({ message: `恢复失败：${messageOf(caught)}`, retryLabel: '重试恢复全量备份', retry: () => restoreBackup(file) });
     }
   };
 
   const chooseNativeBackup = async () => {
     if (!fileApi || backupBusy) return;
-    setBackupError('');
+    setBackupError(undefined);
     setRestoreNotice('');
     try {
       const selected = await fileApi.openTextFile({ filters: backupFileFilters });
@@ -222,7 +228,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
       if (!selected.text) throw new Error('无法读取全量备份文件');
       await restoreBackupText(selected.text);
     } catch (caught) {
-      setBackupError(`恢复失败：${messageOf(caught)}`);
+      setBackupError({ message: `恢复失败：${messageOf(caught)}`, retryLabel: '重新选择并恢复', retry: chooseNativeBackup });
     }
   };
 
@@ -243,7 +249,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
         <div className="section-heading"><div><h2>全量备份与恢复</h2><p>恢复只会安全合并，不会清空现有数据，也不会覆盖本机记录。</p></div></div>
         {fileApi && <button type="button" disabled={backupBusy} onClick={() => void chooseNativeBackup()}>选择全量备份文件</button>}
         <label style={fileApi ? { display: 'none' } : undefined}>选择全量备份文件<input type="file" accept=".json,application/json" aria-label="选择全量备份文件" disabled={backupBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void restoreBackup(file); }} /></label>
-        {backupError && <p className="field-error" role="alert">{backupError}</p>}
+        {backupError && <p className="field-error" role="alert">{backupError.message}<button className="text-button" type="button" disabled={backupBusy} onClick={() => void backupError.retry()}>{backupError.retryLabel}</button></p>}
         {restoreNotice && <p className="notice" role="status">{restoreNotice}</p>}
       </div>
 

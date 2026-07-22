@@ -82,6 +82,33 @@ it('treats cancelling the native backup picker as normal feedback', async () => 
   expect(await screen.findByText('已取消选择全量备份文件')).toHaveAttribute('role', 'status');
 });
 
+it('retries a failed native backup export with the same generated backup', async () => {
+  const create = vi.fn().mockResolvedValue('{"backup":true}');
+  const saveFile = vi.fn().mockRejectedValueOnce(new Error('磁盘空间不足')).mockResolvedValue({ canceled: false });
+  render(<ProductLibraryPage backupActions={{ create, restore: vi.fn(), download: vi.fn() }} fileApi={{ saveFile, openTextFile: vi.fn() }} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '导出全量备份' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('备份失败：磁盘空间不足');
+  fireEvent.click(screen.getByRole('button', { name: '重试导出全量备份' }));
+
+  await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText('全量备份已保存')).toBeVisible();
+  expect(create).toHaveBeenCalledTimes(2);
+});
+
+it('retries a failed native backup picker and restores the selected text', async () => {
+  const restore = vi.fn().mockResolvedValue({ mode: 'merge', added: 1, copied: 0, skipped: 0, tables: {} });
+  const openTextFile = vi.fn().mockRejectedValueOnce(new Error('文件被占用')).mockResolvedValue({ canceled: false, filePath: 'C:\\backups\\full.json', text: '{"backup":true}' });
+  render(<ProductLibraryPage backupActions={{ create: vi.fn(), restore, download: vi.fn() }} fileApi={{ saveFile: vi.fn(), openTextFile }} />);
+
+  fireEvent.click(screen.getByRole('button', { name: '选择全量备份文件' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('恢复失败：文件被占用');
+  fireEvent.click(screen.getByRole('button', { name: '重新选择并恢复' }));
+
+  await waitFor(() => expect(openTextFile).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(restore).toHaveBeenCalledWith('{"backup":true}', 'merge'));
+});
+
 it('恢复失败时显示错误且不显示成功摘要', async () => {
   const restoreBackup = vi.fn().mockRejectedValue(new Error('备份已损坏'));
   const file = new File(['bad'], 'bad.json', { type: 'application/json' });

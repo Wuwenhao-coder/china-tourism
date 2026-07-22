@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { _electron as electron, type ElectronApplication } from 'playwright';
+import ExcelJS from 'exceljs';
 import { mkdtemp, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,6 +70,18 @@ test('saves V1/V2, exchanges one version safely, and restores backups without ov
     expect(exportedPlan.versions).toEqual([
       expect.objectContaining({ versionNumber: 1, name: '初始核价', inputs: expect.objectContaining({ capacity: 22 }) })
     ]);
+
+    const excelPath = path.join(downloadDirectory, 'selected-v1.xlsx');
+    await captureNextNativeSave(app, excelPath, async () => {
+      await persistedV1.getByRole('button', { name: '导出 Excel' }).click();
+    });
+    await expect(page.getByRole('status').filter({ hasText: 'Excel 核价表已保存' })).toBeVisible();
+    const excelBytes = await readFile(excelPath);
+    expect([...excelBytes.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(excelBytes as never);
+    expect(workbook.getWorksheet('产品与版本信息')?.getCell('B3').value).toBe('V1');
+    expect(workbook.getWorksheet('产品与版本信息')?.getCell('B4').value).toBe('初始核价');
 
     await page.getByRole('button', { name: '基础资料' }).click();
     await addVehicle(page, '源库验收车型', 18);
