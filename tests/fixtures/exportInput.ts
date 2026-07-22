@@ -33,9 +33,11 @@ const input: PricingInput = {
     { id: 'klook', name: 'Klook', feeRate: 0.18 }
   ],
   currencies: [
+    { code: 'CNY', symbol: '¥', cnyPerUnit: 1 },
     { code: 'USD', symbol: '$', cnyPerUnit: 7.3 },
     { code: 'JPY', symbol: '¥', cnyPerUnit: 0.049 },
-    { code: 'KRW', symbol: '₩', cnyPerUnit: 0.0052 }
+    { code: 'KRW', symbol: '₩', cnyPerUnit: 0.0052 },
+    { code: 'EUR', symbol: '€', cnyPerUnit: 7.85 }
   ]
 };
 

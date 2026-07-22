@@ -20,6 +20,46 @@ const SHEET_NAMES = [
 
 const SEASONS: Season[] = ['low', 'peak', 'superPeak'];
 
+interface NormalizedCurrencySnapshot {
+  code: string;
+  sourceCode: string;
+  cnyPerUnit: number;
+}
+
+function normalizeCurrencySnapshots(
+  currencies: PricingVersionRecord['inputs']['currencies']
+): NormalizedCurrencySnapshot[] {
+  const seenCodes = new Set<string>();
+  const snapshots: NormalizedCurrencySnapshot[] = [];
+
+  currencies.forEach((currency) => {
+    const code = currency.code.trim().toUpperCase();
+    if (code.length === 0 || seenCodes.has(code)) return;
+
+    seenCodes.add(code);
+    snapshots.push({
+      code,
+      sourceCode: currency.code,
+      cnyPerUnit: currency.cnyPerUnit
+    });
+  });
+
+  return snapshots;
+}
+
+function readPersistedCurrencyPrice(
+  prices: Record<string, number>,
+  currency: NormalizedCurrencySnapshot
+): number | null {
+  const exactValue = prices[currency.sourceCode];
+  if (exactValue !== undefined) return exactValue;
+
+  const normalizedEntry = Object.entries(prices).find(
+    ([code]) => code.trim().toUpperCase() === currency.code
+  );
+  return normalizedEntry?.[1] ?? null;
+}
+
 function addSheet(workbook: ExcelJS.Workbook, name: string): Worksheet {
   return workbook.addWorksheet(name, {
     views: [{ state: 'frozen', ySplit: 1, showGridLines: false }],
@@ -159,14 +199,18 @@ function addSeasonComparisonSheet(workbook: ExcelJS.Workbook, input: WorkbookExp
 
 function addPlatformQuotesSheet(workbook: ExcelJS.Workbook, input: WorkbookExportInput): void {
   const sheet = addSheet(workbook, SHEET_NAMES[4]);
-  const currencyCodes = input.version.inputs.currencies.map((currency) => currency.code);
-  sheet.addRow(['平台', '费率', 'CNY', ...currencyCodes]);
+  const foreignCurrencies = normalizeCurrencySnapshots(
+    input.version.inputs.currencies
+  ).filter((currency) => currency.code !== 'CNY');
+  sheet.addRow(['平台', '费率', 'CNY', ...foreignCurrencies.map((currency) => currency.code)]);
   input.version.results.platforms.forEach((platform) => {
     sheet.addRow([
       platform.name,
       platform.feeRate,
       platform.cnyPrice,
-      ...currencyCodes.map((code) => platform.currencyPrices[code] ?? null)
+      ...foreignCurrencies.map((currency) =>
+        readPersistedCurrencyPrice(platform.currencyPrices, currency)
+      )
     ]);
   });
   for (let row = 2; row <= sheet.rowCount; row += 1) {
@@ -176,23 +220,40 @@ function addPlatformQuotesSheet(workbook: ExcelJS.Workbook, input: WorkbookExpor
       sheet.getCell(row, column).numFmt = excelStyles.number2;
     }
   }
-  setWidths(sheet, [20, 14, 18, ...currencyCodes.map(() => 16)]);
+  setWidths(sheet, [20, 14, 18, ...foreignCurrencies.map(() => 16)]);
   styleTable(sheet);
 }
 
 function addPricingParametersSheet(workbook: ExcelJS.Workbook, input: WorkbookExportInput): void {
   const sheet = addSheet(workbook, SHEET_NAMES[5]);
+  const pricingMode = input.version.inputs.pricingMode;
+  const modeParameter = pricingMode.kind === 'markup'
+    ? ['成本加价率', pricingMode.rate]
+    : ['固定平台前净人均价', pricingMode.netUnitQuote];
+  const currencies = normalizeCurrencySnapshots(input.version.inputs.currencies);
   sheet.addRows([
     ['车型核载人数', input.version.inputs.capacity],
     ['最大可售人数', input.version.results.maxSellable],
     ['定价基准人数', input.version.inputs.benchmarkPax],
     ['季节', input.version.inputs.season],
-    ['定价方式', input.version.inputs.pricingMode.kind]
+    ['定价方式', pricingMode.kind],
+    modeParameter,
+    ...currencies.map((currency) => [
+      `1 ${currency.code} =`,
+      currency.cnyPerUnit,
+      'CNY'
+    ])
   ]);
   sheet.getCell('B1').numFmt = '#,##0';
   sheet.getCell('B2').numFmt = '#,##0';
   sheet.getCell('B3').numFmt = '#,##0';
-  setWidths(sheet, [20, 18]);
+  sheet.getCell('B6').numFmt = pricingMode.kind === 'markup'
+    ? excelStyles.percent2
+    : excelStyles.quoteCny;
+  for (let row = 7; row <= sheet.rowCount; row += 1) {
+    sheet.getCell(row, 2).numFmt = 'General';
+  }
+  setWidths(sheet, [24, 18, 14]);
   styleKeyValueSheet(sheet);
 }
 

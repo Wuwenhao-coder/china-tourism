@@ -12,8 +12,10 @@ const SHEET_NAMES = [
   '核价参数'
 ] as const;
 
-async function loadExportedWorkbook(): Promise<ExcelJS.Workbook> {
-  const bytes = await buildPricingWorkbook(structuredClone(FIXTURE_EXPORT_INPUT));
+async function loadExportedWorkbook(
+  input = structuredClone(FIXTURE_EXPORT_INPUT)
+): Promise<ExcelJS.Workbook> {
+  const bytes = await buildPricingWorkbook(input);
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(Buffer.from(bytes) as never);
   return workbook;
@@ -38,7 +40,7 @@ describe('buildPricingWorkbook', () => {
           ? 'A1:E1'
           : name === '三季对比'
             ? 'A1:E1'
-            : 'A1:F1');
+            : 'A1:G1');
     }
   });
 
@@ -128,47 +130,105 @@ describe('buildPricingWorkbook', () => {
     }
   });
 
-  it('displays every CNY and foreign-currency quote to two decimals without rounding stored precision', async () => {
+  it('exports exactly one CNY column plus every built-in and custom snapshot currency', async () => {
     const workbook = await loadExportedWorkbook();
     const sheet = workbook.getWorksheet('多平台多币种报价')!;
     const persisted = FIXTURE_EXPORT_INPUT.version.results.platforms[1]!;
+    const headers = sheet.getRow(1).values as ExcelJS.CellValue[];
 
-    expect(sheet.getRow(1).values).toEqual([
+    expect(headers).toEqual([
       undefined,
       '平台',
       '费率',
       'CNY',
       'USD',
       'JPY',
-      'KRW'
+      'KRW',
+      'EUR'
     ]);
+    expect(headers.filter((value) => value === 'CNY')).toHaveLength(1);
     expect(sheet.rowCount).toBe(3);
     expect(sheet.getCell('B3').value).toBe(0.18);
     expect(sheet.getCell('B3').numFmt).toBe('0.00%');
     expect(sheet.getCell('C3').value).toBe(persisted.cnyPrice);
     expect(sheet.getCell('C3').value).not.toBe(Number(persisted.cnyPrice.toFixed(2)));
     expect(sheet.getCell('D3').value).toBe(persisted.currencyPrices.USD);
-    expect(sheet.getCell('F3').type).toBe(ExcelJS.ValueType.Number);
+    expect(sheet.getCell('G3').value).toBe(persisted.currencyPrices.EUR);
+    expect(sheet.getCell('G3').type).toBe(ExcelJS.ValueType.Number);
     for (let row = 2; row <= 3; row += 1) {
-      for (const column of ['C', 'D', 'E', 'F']) {
+      for (const column of ['C', 'D', 'E', 'F', 'G']) {
         expect(sheet.getCell(`${column}${row}`).numFmt).toBe('#,##0.00;[Red]-#,##0.00');
       }
     }
   });
 
-  it('exports persisted pricing parameters as typed values', async () => {
+  it('detects a CNY snapshot code case-insensitively without adding a duplicate quote column', async () => {
+    const input = structuredClone(FIXTURE_EXPORT_INPUT);
+    input.version.inputs.currencies[0]!.code = 'cNy';
+
+    const workbook = await loadExportedWorkbook(input);
+    const headers = workbook.getWorksheet('多平台多币种报价')!
+      .getRow(1).values as ExcelJS.CellValue[];
+
+    expect(headers).toEqual([
+      undefined,
+      '平台',
+      '费率',
+      'CNY',
+      'USD',
+      'JPY',
+      'KRW',
+      'EUR'
+    ]);
+    expect(headers.filter((value) => String(value).toUpperCase() === 'CNY')).toHaveLength(1);
+  });
+
+  it('exports markup mode and all currency-rate snapshots as typed audit parameters', async () => {
     const workbook = await loadExportedWorkbook();
     const sheet = workbook.getWorksheet('核价参数')!;
 
-    expect(sheet.getSheetValues().slice(1)).toEqual([
+    expect(sheet.getSheetValues().slice(1, 7)).toEqual([
       [undefined, '车型核载人数', 22],
       [undefined, '最大可售人数', 20],
       [undefined, '定价基准人数', 10],
       [undefined, '季节', 'peak'],
-      [undefined, '定价方式', 'markup']
+      [undefined, '定价方式', 'markup'],
+      [undefined, '成本加价率', 0.2]
     ]);
-    expect(sheet.getCell('B1').type).toBe(ExcelJS.ValueType.Number);
-    expect(sheet.getCell('B2').type).toBe(ExcelJS.ValueType.Number);
-    expect(sheet.getCell('B3').type).toBe(ExcelJS.ValueType.Number);
+    expect(sheet.getCell('B6').type).toBe(ExcelJS.ValueType.Number);
+    expect(sheet.getCell('B6').numFmt).toBe('0.00%');
+
+    const expectedRates = [
+      ['CNY', 1],
+      ['USD', 7.3],
+      ['JPY', 0.049],
+      ['KRW', 0.0052],
+      ['EUR', 7.85]
+    ] as const;
+    expect(sheet.rowCount).toBe(11);
+    expectedRates.forEach(([code, rate], index) => {
+      const row = index + 7;
+      expect(sheet.getCell(row, 1).value).toBe(`1 ${code} =`);
+      expect(sheet.getCell(row, 2).value).toBe(rate);
+      expect(sheet.getCell(row, 2).type).toBe(ExcelJS.ValueType.Number);
+      expect(sheet.getCell(row, 2).numFmt ?? 'General').toBe('General');
+      expect(sheet.getCell(row, 3).value).toBe('CNY');
+    });
+  });
+
+  it('exports a fixed net quote parameter without recalculating persisted quote results', async () => {
+    const input = structuredClone(FIXTURE_EXPORT_INPUT);
+    input.version.inputs.pricingMode = { kind: 'fixed', netUnitQuote: 777.1234 };
+    const persistedCnyQuote = input.version.results.platforms[0]!.cnyPrice;
+
+    const workbook = await loadExportedWorkbook(input);
+    const parameters = workbook.getWorksheet('核价参数')!;
+    const quotes = workbook.getWorksheet('多平台多币种报价')!;
+
+    expect(parameters.getCell('A6').value).toBe('固定平台前净人均价');
+    expect(parameters.getCell('B6').value).toBe(777.1234);
+    expect(parameters.getCell('B6').type).toBe(ExcelJS.ValueType.Number);
+    expect(parameters.getCell('B6').numFmt).toBe('#,##0.00;[Red]-#,##0.00');
+    expect(quotes.getCell('C2').value).toBe(persistedCnyQuote);
   });
 });
