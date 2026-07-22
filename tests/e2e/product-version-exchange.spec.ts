@@ -57,7 +57,7 @@ test('saves V1/V2, exchanges one version safely, and restores backups without ov
     await expect(page.getByLabel('V2 完整方案')).toContainText('核载人数24 人');
     await page.getByLabel('V2 完整方案').getByRole('button', { name: '关闭' }).click();
 
-    const planPath = path.join(downloadDirectory, 'selected-v1.json');
+    const planPath = path.join(downloadDirectory, 'selected-v1.tourplan');
     await captureNextNativeSave(app, planPath, async () => {
       await persistedV1.getByRole('button', { name: '导出方案' }).click();
     });
@@ -86,7 +86,7 @@ test('saves V1/V2, exchanges one version safely, and restores backups without ov
     await page.getByRole('button', { name: '基础资料' }).click();
     await addVehicle(page, '源库验收车型', 18);
     await page.getByRole('button', { name: '产品库' }).click();
-    const backupPath = path.join(downloadDirectory, 'full-backup.json');
+    const backupPath = path.join(downloadDirectory, 'full-backup.tourbackup');
     await captureNextNativeSave(app, backupPath, async () => {
       await page.getByRole('button', { name: '导出全量备份' }).click();
     });

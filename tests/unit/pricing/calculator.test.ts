@@ -77,6 +77,7 @@ describe('platform and currency calculations', () => {
     const result = calculatePricing({
       ...baseInput,
       platforms: [
+        { id: 'direct', name: 'Direct', feeRate: 0 },
         { id: 'klook', name: 'Klook', feeRate: 0.18 },
         { id: 'kkday', name: 'KKday', feeRate: 0.12 }
       ],
@@ -86,10 +87,11 @@ describe('platform and currency calculations', () => {
       ]
     });
 
-    expect(result.platforms[0]?.cnyPrice).toBeCloseTo(666 / 0.82, 10);
-    expect(result.platforms[1]?.cnyPrice).toBeCloseTo(666 / 0.88, 10);
-    expect(result.platforms[1]?.currencyPrices.USD).toBeCloseTo(666 / 0.88 / 7.3, 10);
-    expect(result.platforms[1]?.currencyPrices.JPY).toBeCloseTo(666 / 0.88 / 0.05, 10);
+    expect(result.platforms[0]?.cnyPrice).toBe(666);
+    expect(result.platforms[1]?.cnyPrice).toBeCloseTo(666 / 0.82, 10);
+    expect(result.platforms[2]?.cnyPrice).toBeCloseTo(666 / 0.88, 10);
+    expect(result.platforms[2]?.currencyPrices.USD).toBeCloseTo(666 / 0.88 / 7.3, 10);
+    expect(result.platforms[2]?.currencyPrices.JPY).toBeCloseTo(666 / 0.88 / 0.05, 10);
   });
 });
 

@@ -46,7 +46,7 @@ it('明确说明恢复不会清空现有数据，完成后展示中文摘要并�
   expect(screen.getByText('恢复只会安全合并，不会清空现有数据，也不会覆盖本机记录。')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '导出全量备份' }));
   await waitFor(() => expect(createBackup).toHaveBeenCalledWith(APP_VERSION));
-  expect(downloadBackup).toHaveBeenCalledWith('{"backup":true}', expect.stringMatching(/^china-tourism-backup-\d{4}-\d{2}-\d{2}\.json$/));
+  expect(downloadBackup).toHaveBeenCalledWith('{"backup":true}', expect.stringMatching(/^china-tourism-backup-\d{4}-\d{2}-\d{2}\.tourbackup$/));
   await waitFor(() => expect(screen.getByLabelText('选择全量备份文件')).toBeEnabled());
 
   fireEvent.change(screen.getByLabelText('选择全量备份文件'), { target: { files: [file] } });
@@ -64,13 +64,19 @@ it('uses the native bridge to save and safely merge a selected full backup', asy
 
   fireEvent.click(screen.getByRole('button', { name: '导出全量备份' }));
   await waitFor(() => expect(saveFile).toHaveBeenCalledWith(expect.objectContaining({
-    filters: [{ name: '全量备份文件', extensions: ['json'] }],
+    filters: [
+      { name: '旅游核价全量备份', extensions: ['tourbackup'] },
+      { name: '兼容旧版 JSON 备份', extensions: ['json'] }
+    ],
     data: new TextEncoder().encode('{"backup":true}')
   })));
   expect(await screen.findByRole('status')).toHaveTextContent('全量备份已保存');
 
   fireEvent.click(screen.getByRole('button', { name: '选择全量备份文件' }));
-  await waitFor(() => expect(openTextFile).toHaveBeenCalledWith({ filters: [{ name: '全量备份文件', extensions: ['json'] }] }));
+  await waitFor(() => expect(openTextFile).toHaveBeenCalledWith({ filters: [
+    { name: '旅游核价全量备份', extensions: ['tourbackup'] },
+    { name: '兼容旧版 JSON 备份', extensions: ['json'] }
+  ] }));
   await waitFor(() => expect(restore).toHaveBeenCalledWith('{"backup":true}', 'merge'));
 });
 

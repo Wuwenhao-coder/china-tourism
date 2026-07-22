@@ -50,7 +50,10 @@ const defaultBackupActions: BackupActions = {
   download: downloadTextFile
 };
 
-const backupFileFilters = [{ name: '全量备份文件', extensions: ['json'] }];
+const backupFileFilters = [
+  { name: '旅游核价全量备份', extensions: ['tourbackup'] },
+  { name: '兼容旧版 JSON 备份', extensions: ['json'] }
+];
 
 function defaultFileApi(): Pick<AppApi, 'saveFile' | 'openTextFile'> | undefined {
   return typeof window === 'undefined' ? undefined : window.appApi;
@@ -166,7 +169,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
     setRestoreNotice('');
     try {
       const text = await backupActions.create(APP_VERSION);
-      const filename = `china-tourism-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      const filename = `china-tourism-backup-${new Date().toISOString().slice(0, 10)}.tourbackup`;
       if (!fileApi) {
         backupActions.download(text, filename);
         return;
@@ -248,7 +251,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
       <div className="card library-backup-panel">
         <div className="section-heading"><div><h2>全量备份与恢复</h2><p>恢复只会安全合并，不会清空现有数据，也不会覆盖本机记录。</p></div></div>
         {fileApi && <button type="button" disabled={backupBusy} onClick={() => void chooseNativeBackup()}>选择全量备份文件</button>}
-        <label style={fileApi ? { display: 'none' } : undefined}>选择全量备份文件<input type="file" accept=".json,application/json" aria-label="选择全量备份文件" disabled={backupBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void restoreBackup(file); }} /></label>
+        <label style={fileApi ? { display: 'none' } : undefined}>选择全量备份文件<input type="file" accept=".tourbackup,.json,application/json" aria-label="选择全量备份文件" disabled={backupBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void restoreBackup(file); }} /></label>
         {backupError && <p className="field-error" role="alert">{backupError.message}<button className="text-button" type="button" disabled={backupBusy} onClick={() => void backupError.retry()}>{backupError.retryLabel}</button></p>}
         {restoreNotice && <p className="notice" role="status">{restoreNotice}</p>}
       </div>

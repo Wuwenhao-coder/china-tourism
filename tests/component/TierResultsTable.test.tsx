@@ -27,9 +27,20 @@ it('shows every tier as integer CNY with explicit benchmark, loss, and break-eve
 });
 
 it('shows a Chinese empty state when the current quote cannot break even', () => {
-  render(<TierResultsTable result={{ ...result, breakEvenPax: null }} benchmarkPax={1} />);
+  const allLossResult: PricingResult = {
+    ...result,
+    breakEvenPax: null,
+    tiers: result.tiers.map((tier, index) => ({
+      ...tier,
+      netRevenue: tier.totalCost - (index + 1) * 300,
+      profit: -(index + 1) * 300,
+      status: 'loss'
+    }))
+  };
+  render(<TierResultsTable result={allLossResult} benchmarkPax={1} />);
 
   expect(screen.getByRole('alert')).toHaveTextContent('该车型在当前卖价下无法保本');
+  expect(screen.getByRole('row', { name: /3 .* -¥900 亏损 满载档/ })).toBeVisible();
 });
 
 it('uses the tier status to label an exact zero-profit row as break-even', () => {

@@ -30,6 +30,7 @@ it('从产品库打开本地方案导入对话框', () => {
   fireEvent.click(screen.getByRole('button', { name: '导入方案' }));
 
   expect(screen.getByRole('dialog', { name: '导入方案文件' })).toBeVisible();
+  expect(screen.getByLabelText('选择方案文件')).toHaveAttribute('accept', expect.stringContaining('.tourplan'));
   expect(screen.getByLabelText('选择方案文件')).toHaveAttribute('accept', expect.stringContaining('.json'));
 });
 
@@ -55,7 +56,7 @@ it('把详情页预留按钮接到单版本方案文件下载', async () => {
   await waitFor(() => expect(clickDownload).toHaveBeenCalledOnce());
   expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:plan-package');
-  expect(filenames).toEqual([expect.stringMatching(/^tour-plan-[0-9a-f-]+\.json$/)]);
+  expect(filenames).toEqual([expect.stringMatching(/^tour-plan-[0-9a-f-]+\.tourplan$/)]);
   expect(document.querySelector('a[download]')).not.toBeInTheDocument();
 });
 
@@ -187,7 +188,7 @@ it('sanitizes an unexpected persisted version id before using it as a download f
   fireEvent.click(await screen.findByRole('button', { name: '导出方案' }));
 
   await waitFor(() => expect(filenames).toHaveLength(1));
-  expect(filenames[0]).toMatch(/^tour-plan-[A-Za-z0-9_-]+\.json$/);
+  expect(filenames[0]).toMatch(/^tour-plan-[A-Za-z0-9_-]+\.tourplan$/);
   expect(filenames[0]).not.toMatch(/[./\\]{2}/);
 });
 

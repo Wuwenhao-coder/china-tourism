@@ -125,7 +125,7 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
       id: `plan-${version.id}`,
       label: '导出方案',
       defaultName: planPackageFilename(version.id),
-      filters: [{ name: '旅游方案文件', extensions: ['json'] }],
+      filters: [{ name: '旅游方案文件', extensions: ['tourplan'] }],
       createData: async () => new TextEncoder().encode(await exportPlanPackage(productId, [version.id])),
       savedMessage: '方案文件已保存，可复制到另一台电脑导入。'
     },
@@ -188,7 +188,7 @@ function messageOf(caught: unknown) {
 
 function planPackageFilename(versionId: string) {
   const safeId = versionId.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 100) || 'version';
-  return `tour-plan-${safeId}.json`;
+  return `tour-plan-${safeId}.tourplan`;
 }
 
 function excelFilename(version: PricingVersionRecord) {

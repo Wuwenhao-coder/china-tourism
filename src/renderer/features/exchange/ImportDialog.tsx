@@ -10,7 +10,10 @@ interface ImportDialogProps {
   fileApi?: Pick<AppApi, 'openTextFile'>;
 }
 
-const planFileFilters = [{ name: '方案文件', extensions: ['json'] }];
+const planFileFilters = [
+  { name: '旅游方案文件', extensions: ['tourplan'] },
+  { name: '兼容旧版 JSON 方案', extensions: ['json'] }
+];
 
 function defaultFileApi(): Pick<AppApi, 'openTextFile'> | undefined {
   return typeof window === 'undefined' ? undefined : window.appApi;
@@ -29,7 +32,7 @@ export function ImportDialog({ onImport = importPlanPackage, onImported, onCance
 
   const submit = async () => {
     if ((!file && nativeText === undefined) || importing || imported) {
-      if (!file && nativeText === undefined) setError('请选择要导入的 JSON 方案文件');
+      if (!file && nativeText === undefined) setError('请选择要导入的方案文件');
       return;
     }
     if (file && !isPlanPackageFileByteLengthAllowed(file.size)) {
@@ -83,7 +86,7 @@ export function ImportDialog({ onImport = importPlanPackage, onImported, onCance
           选择方案文件
           <input
             type="file"
-            accept=".json,application/json"
+            accept=".tourplan,.json,application/json"
             aria-label="选择方案文件"
             disabled={importing || imported}
             onChange={(event) => { const nextFile = event.target.files?.[0]; setFile(nextFile); setNativeText(undefined); setSelectedName(nextFile?.name ?? ''); setError(''); setPickerError(''); setSelectionNotice(''); }}
