@@ -1,0 +1,23 @@
+appId: com.wuwenhao.chinatourism.pricing
+productName: 旅游商品核价工具
+directories:
+  output: release
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  artifactName: 旅游商品核价工具-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+portable:
+  artifactName: 旅游商品核价工具-Portable-${version}.exe

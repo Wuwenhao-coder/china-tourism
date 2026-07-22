@@ -10,7 +10,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:product-library": "playwright test tests/e2e/product-version-exchange.spec.ts",
-    "check": "tsc -b && vitest run"
+    "check": "tsc -b && vitest run",
+    "dist:win": "npm run build && electron-builder --win --x64"
   },
   "dependencies": {
     "dexie": "4.4.4",
@@ -28,6 +29,7 @@
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.3",
     "electron": "43.1.1",
+    "electron-builder": "26.15.3",
     "fake-indexeddb": "^6.2.5",
     "jsdom": "29.1.1",
     "typescript": "7.0.2",
