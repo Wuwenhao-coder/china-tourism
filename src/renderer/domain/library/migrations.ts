@@ -41,7 +41,7 @@ function currenciesAreCanonical(input: PricingInput): boolean {
 
 function deriveLegacyVehicleSnapshot(input: PricingInput): VehicleSnapshot {
   const vehicleCost = input.costs.find(({ id }) => id === 'vehicle-cost')
-    ?? input.costs.find(({ name }) => /vehicle|车辆|车费/i.test(name));
+    ?? input.costs.find(({ name }) => isExactVehicleCostLabel(name));
   return {
     id: 'legacy-manual',
     name: '手动输入（旧版本）',
@@ -51,4 +51,17 @@ function deriveLegacyVehicleSnapshot(input: PricingInput): VehicleSnapshot {
       ? structuredClone(vehicleCost.prices)
       : { low: 0, peak: 0, superPeak: 0 }
   };
+}
+
+const legacyVehicleCostLabels = new Set([
+  '车辆费',
+  '车辆费用',
+  '车费',
+  'vehicle cost',
+  'vehicle fee'
+]);
+
+function isExactVehicleCostLabel(value: string): boolean {
+  const normalized = value.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+  return legacyVehicleCostLabels.has(normalized);
 }

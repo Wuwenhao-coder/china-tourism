@@ -85,3 +85,42 @@ Coverage includes:
 ## Concerns
 
 None within this supplemental task. The previously documented external unsigned-package/enterprise-policy release concern remains unchanged and was not part of this implementation.
+
+## Review fix round 1 — legacy parking-cost false match
+
+Independent review found that the former broad `/vehicle|车辆|车费/i` fallback treated the built-in `停车费` row as a vehicle-cost row. The migration now:
+
+1. prefers the exact stable ID `vehicle-cost`;
+2. otherwise normalizes trim/case/space/hyphen/underscore differences;
+3. accepts only exact deliberate aliases: `车辆费`, `车辆费用`, `车费`, `vehicle cost`, and `vehicle fee`;
+4. rejects incidental substrings such as `停车费`, `景区停车费`, `车辆保险费`, and `vehicle parking fee`.
+
+### RED
+
+Command:
+
+```text
+npm.cmd test -- tests/unit/library/migrations.test.ts tests/unit/library/planPackage.test.ts tests/unit/library/fullBackup.test.ts
+```
+
+Result before implementation: **FAIL**, 3 files; **7 failed / 60 passed**. Direct migration, plan-package migration, and full-backup migration all copied parking prices into the immutable vehicle snapshot.
+
+### GREEN and regression gates
+
+Exact commands and results:
+
+```text
+npm.cmd test -- tests/unit/library/migrations.test.ts tests/unit/library/planPackage.test.ts tests/unit/library/fullBackup.test.ts
+PASS — 3 files, 67/67 tests
+
+npm.cmd run check
+PASS — 26 files, 262/262 tests
+
+npm.cmd run build
+PASS — renderer, main, and preload builds; existing non-blocking 1.38 MB chunk warning
+
+git diff --check
+PASS — no whitespace errors
+```
+
+The tests separately prove that parking-only legacy data derives zero master prices, exact `vehicle-cost` wins over conflicting names, deliberate normalized aliases remain supported, and incidental substring labels never match.

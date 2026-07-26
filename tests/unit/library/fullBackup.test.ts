@@ -105,6 +105,36 @@ describe('全量备份与非破坏恢复', () => {
     });
   });
 
+  it('migrates a legacy backup with only parking cost to zero vehicle master prices', async () => {
+    await seedBackupRows();
+    const raw = JSON.parse(await createFullBackup('0.1.0')) as {
+      tables: {
+        pricingVersions: Array<{
+          inputs: PricingInput & { vehicleSnapshot?: unknown };
+          results: ReturnType<typeof calculatePricing>;
+        }>;
+      };
+    };
+    const legacy = raw.tables.pricingVersions[0]!;
+    delete legacy.inputs.vehicleSnapshot;
+    legacy.inputs.costs = [{
+      id: 'parking',
+      name: '停车费',
+      billingRule: 'fixed',
+      quantity: 1,
+      prices: { low: 80, peak: 100, superPeak: 120 }
+    }];
+    legacy.results = calculatePricing(legacy.inputs);
+
+    const migrated = inspectFullBackup(JSON.stringify(raw));
+
+    expect(migrated.tables.pricingVersions[0]!.inputs.vehicleSnapshot?.prices).toEqual({
+      low: 0,
+      peak: 0,
+      superPeak: 0
+    });
+  });
+
   it('在写库前拒绝损坏 JSON、不支持版本、额外字段和被篡改的版本快照', async () => {
     await seedBackupRows();
     const valid = JSON.parse(await createFullBackup('0.1.0')) as Record<string, unknown>;

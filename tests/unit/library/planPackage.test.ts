@@ -136,6 +136,27 @@ describe('versioned product plan packages', () => {
     expect(migrated.versions[0]!.results).toEqual(calculatePricing(migrated.versions[0]!.inputs));
   });
 
+  it('migrates a legacy package with only parking cost to zero vehicle master prices', () => {
+    const source = planPackage();
+    delete source.versions[0]!.inputs.vehicleSnapshot;
+    source.versions[0]!.inputs.costs = [{
+      id: 'parking',
+      name: '停车费',
+      billingRule: 'fixed',
+      quantity: 1,
+      prices: { low: 80, peak: 100, superPeak: 120 }
+    }];
+    source.versions[0]!.results = calculatePricing(source.versions[0]!.inputs);
+
+    const migrated = decodePlanPackage(unsafeEncode(source));
+
+    expect(migrated.versions[0]!.inputs.vehicleSnapshot?.prices).toEqual({
+      low: 0,
+      peak: 0,
+      superPeak: 0
+    });
+  });
+
   it('accepts a consistent modern vehicle snapshot while preserving product-specific vehicle cost overrides', () => {
     const source = planPackage();
     source.versions[0]!.inputs.customMaxSellable = 8;
