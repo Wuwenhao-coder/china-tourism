@@ -43,6 +43,13 @@ it('按最新版本优先显示时间线，并从持久化快照展示完整只�
   const input: PricingInput = {
     ...draft(),
     pricingMode: { kind: 'fixed', netUnitQuote: 680 },
+    costs: [{
+      id: 'coach',
+      name: '车辆费',
+      billingRule: 'fixed',
+      quantity: 1,
+      prices: { low: 1700, peak: 1900, superPeak: 2300 }
+    }],
     platforms: [{ id: 'snapshot-ota', name: '历史 OTA', feeRate: 0.23 }],
     currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }, { code: 'EUR', symbol: '€', cnyPerUnit: 8.25 }]
   };
@@ -70,12 +77,16 @@ it('按最新版本优先显示时间线，并从持久化快照展示完整只�
   const readonly = screen.getByRole('region', { name: 'V2 完整方案' });
   expect(within(readonly).getByText('12 人')).toBeVisible();
   expect(within(readonly).getByText('车型：12座商务车')).toBeVisible();
+  expect(within(readonly).getByRole('heading', { name: '不可变车型快照' })).toBeVisible();
+  expect(within(readonly).getByText('车型 ID van-12')).toBeVisible();
+  expect(within(readonly).getByText('默认最大可售 10 人')).toBeVisible();
+  expect(within(readonly).getByRole('row', { name: '原始车辆主数据价格 1600 1800 2200' })).toBeVisible();
   expect(within(readonly).getByText('固定平台前净价：¥680 / 人')).toBeVisible();
-  expect(within(readonly).getByRole('row', { name: '车辆费 — — 固定费用 1 1600 1800 2200' })).toBeVisible();
+  expect(within(readonly).getByRole('row', { name: '车辆费 — — 固定费用 1 1700 1900 2300' })).toBeVisible();
   expect(within(readonly).getByRole('row', { name: '历史 OTA 23.00%' })).toBeVisible();
   expect(within(readonly).getByRole('row', { name: 'EUR € 8.25 CNY' })).toBeVisible();
   expect(within(readonly).getByRole('heading', { name: '1～10人逐档盈亏' })).toBeVisible();
-  expect(within(readonly).getByText('-¥1,120')).toBeVisible();
+  expect(within(readonly).getByText('-¥1,220')).toBeVisible();
   expect(within(readonly).getByRole('row', { name: /历史 OTA 23\.00% .*€107\.04/ })).toBeVisible();
   expect(within(readonly).queryByRole('textbox')).not.toBeInTheDocument();
   expect(within(readonly).queryByRole('combobox')).not.toBeInTheDocument();

@@ -10,6 +10,10 @@ import {
 import { assertPlanPackageTextSize } from './planPackageSize';
 import { migratePricingVersion } from '../library/migrations';
 import { normalizeCurrencyCode, normalizePricingCurrencies } from '../pricing/currency';
+import {
+  hasConsistentVehicleSnapshot,
+  VEHICLE_SNAPSHOT_INTEGRITY_MESSAGE
+} from '../library/vehicleSnapshot';
 
 export const PLAN_PACKAGE_V1_RESULT_TOLERANCE = 1e-8;
 
@@ -162,6 +166,9 @@ function appendWithinLimit(value: string, suffix: string): string {
 }
 
 function assertVersionIntegrity(version: PricingVersionRecord) {
+  if (!hasConsistentVehicleSnapshot(version.inputs)) {
+    throw new Error(`方案文件业务数据不一致：${VEHICLE_SNAPSHOT_INTEGRITY_MESSAGE}`);
+  }
   if (
     !hasUnique(version.inputs.costs.map(({ id }) => id)) ||
     !hasUnique(version.inputs.platforms.map(({ id }) => id)) ||

@@ -87,6 +87,18 @@ export function ProductDetailPage({ productId, repository = defaultRepository, o
           <div className="section-heading"><div><p className="eyebrow">只读方案</p><h2>V{readonlyVersion.versionNumber} 完整方案</h2></div><button className="text-button" type="button" onClick={() => setReadonlyVersion(undefined)}>关闭</button></div>
           <p>车型：{vehicleName(readonlyVersion)}</p>
           <dl className="version-summary"><div><dt>核价季节</dt><dd>{seasonLabel(readonlyVersion.inputs.season)}</dd></div><div><dt>核载人数</dt><dd>{readonlyVersion.inputs.capacity} 人</dd></div><div><dt>核价人数</dt><dd>{readonlyVersion.inputs.benchmarkPax} 人</dd></div><div><dt>最大可售</dt><dd>{readonlyVersion.inputs.customMaxSellable ?? readonlyVersion.inputs.capacity - 2} 人</dd></div></dl>
+          {readonlyVersion.inputs.vehicleSnapshot && (
+            <>
+              <h3>不可变车型快照</h3>
+              <div className="version-summary">
+                <p>车型名称 {readonlyVersion.inputs.vehicleSnapshot.name}</p>
+                <p>车型 ID {readonlyVersion.inputs.vehicleSnapshot.id}</p>
+                <p>核载人数 {readonlyVersion.inputs.vehicleSnapshot.capacity} 人</p>
+                <p>默认最大可售 {readonlyVersion.inputs.vehicleSnapshot.defaultMaxSellable} 人</p>
+              </div>
+              <div className="table-scroll"><table><thead><tr><th>快照项目</th><th>淡季</th><th>旺季</th><th>极旺季</th></tr></thead><tbody><tr><th scope="row">原始车辆主数据价格</th><td>{readonlyVersion.inputs.vehicleSnapshot.prices.low}</td><td>{readonlyVersion.inputs.vehicleSnapshot.prices.peak}</td><td>{readonlyVersion.inputs.vehicleSnapshot.prices.superPeak}</td></tr></tbody></table></div>
+            </>
+          )}
           <div className="readonly-pricing-mode"><h3>定价方式</h3><p>{pricingModeLabel(readonlyVersion)}</p></div>
           <h3>成本输入</h3>
           <div className="table-scroll"><table><thead><tr><th>成本项目</th><th>分类</th><th>备注</th><th>计费方式</th><th>数量</th><th>淡季单价</th><th>旺季单价</th><th>超旺季单价</th></tr></thead><tbody>{readonlyVersion.inputs.costs.map((cost) => <tr key={cost.id}><td>{cost.name}</td><td>{cost.category || '—'}</td><td>{cost.note || '—'}</td><td>{cost.billingRule === 'fixed' ? '固定费用' : '按游客人数'}</td><td>{cost.quantity}</td><td>{cost.prices.low}</td><td>{cost.prices.peak}</td><td>{cost.prices.superPeak}</td></tr>)}</tbody></table></div>

@@ -123,15 +123,22 @@ function setWidths(sheet: Worksheet, widths: number[]): void {
 
 function addProductVersionSheet(workbook: ExcelJS.Workbook, input: WorkbookExportInput): void {
   const sheet = addSheet(workbook, SHEET_NAMES[0]);
+  const vehicleSnapshot = input.version.inputs.vehicleSnapshot;
   sheet.addRows([
     ['产品名称', input.product.name],
     ['产品编号', input.product.code],
     ['版本', `V${input.version.versionNumber}`],
     ['版本名称', input.version.name],
-    ['车型', input.version.inputs.vehicleSnapshot?.name ?? '手动输入'],
+    ['车型快照名称', vehicleSnapshot?.name ?? '手动输入'],
+    ['车型快照 ID', vehicleSnapshot?.id ?? 'legacy-manual'],
+    ['车型快照核载人数', vehicleSnapshot?.capacity ?? input.version.inputs.capacity],
+    ['车型默认最大可售人数', vehicleSnapshot?.defaultMaxSellable ?? input.version.inputs.capacity - 2],
+    ['车型原始淡季价', vehicleSnapshot?.prices.low ?? 0],
+    ['车型原始旺季价', vehicleSnapshot?.prices.peak ?? 0],
+    ['车型原始极旺季价', vehicleSnapshot?.prices.superPeak ?? 0],
     ['保存时间', new Date(input.version.createdAt)]
   ]);
-  sheet.getCell('B6').numFmt = 'yyyy-mm-dd hh:mm';
+  sheet.getCell('B12').numFmt = 'yyyy-mm-dd hh:mm';
   setWidths(sheet, [18, 24]);
   styleKeyValueSheet(sheet);
 }

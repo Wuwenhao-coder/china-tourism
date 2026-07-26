@@ -1,6 +1,7 @@
 import { calculatePricing, type PricingInput, type VehicleSnapshot } from '../pricing/calculator';
 import { normalizePricingCurrencies } from '../pricing/currency';
 import type { PricingVersionRecord } from './types';
+import { resolveVehicleDefaultMaxSellable } from './vehicleSnapshot';
 
 export function migratePricingInput(input: PricingInput): PricingInput {
   const costs = input.costs.map((cost) => ({
@@ -45,7 +46,7 @@ function deriveLegacyVehicleSnapshot(input: PricingInput): VehicleSnapshot {
     id: 'legacy-manual',
     name: '手动输入（旧版本）',
     capacity: input.capacity,
-    defaultMaxSellable: Math.max(1, input.capacity - 2),
+    defaultMaxSellable: resolveVehicleDefaultMaxSellable(input.capacity),
     prices: vehicleCost
       ? structuredClone(vehicleCost.prices)
       : { low: 0, peak: 0, superPeak: 0 }

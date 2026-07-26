@@ -11,6 +11,7 @@ import { validatePlanPackageValue } from './planPackage';
 import { assertFullBackupTextSize } from './planPackageSize';
 import { platformFeeRateSchema } from '../pricing/platformFee';
 import { CANONICAL_CNY, normalizeCurrencyCode } from '../pricing/currency';
+import { VEHICLE_SNAPSHOT_INTEGRITY_MESSAGE } from '../library/vehicleSnapshot';
 
 const requiredTables = ['vehicles', 'costTemplates', 'platforms', 'currencies', 'products', 'pricingVersions'] as const;
 type BackupTableName = typeof requiredTables[number];
@@ -262,6 +263,9 @@ function validateBackupValue(raw: unknown): FullBackup {
       });
       migratedVersions.push(migrated.versions[0]!);
     } catch (caught) {
+      if (caught instanceof Error && caught.message.includes(VEHICLE_SNAPSHOT_INTEGRITY_MESSAGE)) {
+        throw new Error(`备份文件业务数据不一致：${VEHICLE_SNAPSHOT_INTEGRITY_MESSAGE}`);
+      }
       if (caught instanceof Error && caught.message.includes('业务数据不一致')) {
         throw new Error('备份文件业务数据不一致');
       }

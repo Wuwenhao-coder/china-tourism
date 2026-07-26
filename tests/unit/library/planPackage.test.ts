@@ -75,6 +75,7 @@ function multibyteOversizedPackage(): TourPlanPackage {
     ...pricingInput(),
     capacity: 3,
     customMaxSellable: 1,
+    vehicleSnapshot: undefined,
     benchmarkPax: 1,
     costs: [],
     platforms: Array.from({ length: PLAN_PACKAGE_V1_LIMITS.maxPlatformsPerVersion }, (_, index) => ({
@@ -117,6 +118,8 @@ describe('versioned product plan packages', () => {
     delete legacyInputs.vehicleSnapshot;
     delete legacyInputs.costs[0]!.category;
     delete legacyInputs.costs[0]!.note;
+    legacyInputs.customMaxSellable = 8;
+    legacyInputs.costs[0]!.prices = { low: 1650, peak: 1850, superPeak: 2250 };
     legacyInputs.currencies[0]!.code = 'cny';
     source.versions[0]!.results = calculatePricing(source.versions[0]!.inputs);
 
@@ -124,11 +127,47 @@ describe('versioned product plan packages', () => {
     expect(migrated.versions[0]!.inputs.vehicleSnapshot).toMatchObject({
       id: 'legacy-manual',
       capacity: 12,
-      defaultMaxSellable: 10
+      defaultMaxSellable: 10,
+      prices: { low: 1650, peak: 1850, superPeak: 2250 }
     });
+    expect(migrated.versions[0]!.inputs.customMaxSellable).toBe(8);
     expect(migrated.versions[0]!.inputs.costs[0]).toMatchObject({ category: '', note: '' });
     expect(migrated.versions[0]!.inputs.currencies.filter(({ code }) => code === 'CNY')).toHaveLength(1);
     expect(migrated.versions[0]!.results).toEqual(calculatePricing(migrated.versions[0]!.inputs));
+  });
+
+  it('accepts a consistent modern vehicle snapshot while preserving product-specific vehicle cost overrides', () => {
+    const source = planPackage();
+    source.versions[0]!.inputs.customMaxSellable = 8;
+    source.versions[0]!.inputs.costs[0]!.prices = { low: 1700.0000000001, peak: 1900, superPeak: 2300 };
+    source.versions[0]!.results = calculatePricing(source.versions[0]!.inputs);
+
+    const decoded = decodePlanPackage(unsafeEncode(source));
+
+    expect(decoded.versions[0]!.inputs.vehicleSnapshot).toEqual({
+      id: 'van-12',
+      name: '12座商务车',
+      capacity: 12,
+      defaultMaxSellable: 10,
+      prices: { low: 1600, peak: 1800, superPeak: 2200 }
+    });
+    expect(decoded.versions[0]!.inputs.costs[0]!.prices).toEqual({
+      low: 1700.0000000001,
+      peak: 1900,
+      superPeak: 2300
+    });
+  });
+
+  it.each([
+    ['车型核载人数', (source: TourPlanPackage) => { source.versions[0]!.inputs.vehicleSnapshot!.capacity = 13; }],
+    ['车型默认最大可售人数', (source: TourPlanPackage) => { source.versions[0]!.inputs.vehicleSnapshot!.defaultMaxSellable = 9; }]
+  ])('在写库前拒绝与核价输入矛盾的现代%s快照', async (_field, mutate) => {
+    const source = planPackage();
+    mutate(source);
+
+    await expect(importPlanPackage(unsafeEncode(source))).rejects.toThrow('方案文件业务数据不一致：车型快照与核价参数不一致');
+    expect(await db.products.count()).toBe(0);
+    expect(await db.pricingVersions.count()).toBe(0);
   });
 
   it('rejects case-insensitive currency duplicates and a non-canonical reserved CNY', () => {

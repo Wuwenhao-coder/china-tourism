@@ -53,11 +53,20 @@ describe('buildPricingWorkbook', () => {
       [undefined, '产品编号', 'SH-DT-001'],
       [undefined, '版本', 'V1'],
       [undefined, '版本名称', '初始核价'],
-      [undefined, '车型', '22座中巴'],
+      [undefined, '车型快照名称', '22座中巴'],
+      [undefined, '车型快照 ID', 'coach-22'],
+      [undefined, '车型快照核载人数', 22],
+      [undefined, '车型默认最大可售人数', 20],
+      [undefined, '车型原始淡季价', 2800],
+      [undefined, '车型原始旺季价', 3000],
+      [undefined, '车型原始极旺季价', 3400],
       [undefined, '保存时间', expect.any(Date)]
     ]);
-    expect(sheet.getCell('B6').value).toEqual(new Date('2026-07-21T00:00:00.000Z'));
-    expect(sheet.getCell('B6').numFmt).toBe('yyyy-mm-dd hh:mm');
+    for (const address of ['B7', 'B8', 'B9', 'B10', 'B11']) {
+      expect(sheet.getCell(address).type).toBe(ExcelJS.ValueType.Number);
+    }
+    expect(sheet.getCell('B12').value).toEqual(new Date('2026-07-21T00:00:00.000Z'));
+    expect(sheet.getCell('B12').numFmt).toBe('yyyy-mm-dd hh:mm');
   });
 
   it('exports three-season cost snapshot values as numeric cells', async () => {

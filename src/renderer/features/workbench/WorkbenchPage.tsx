@@ -5,6 +5,7 @@ import { calculatePricing, type PricingResult } from '../../domain/pricing/calcu
 import type { Season } from '../../domain/pricing/types';
 import { PLAN_PACKAGE_V1_LIMITS } from '../../domain/library/schemas';
 import { migrateLegacyPricingCurrencies } from '../../domain/pricing/currency';
+import { resolveVehicleDefaultMaxSellable } from '../../domain/library/vehicleSnapshot';
 import { PlatformCurrencyTable } from '../results/PlatformCurrencyTable';
 import { SeasonComparison } from '../results/SeasonComparison';
 import { TierResultsTable } from '../results/TierResultsTable';
@@ -127,7 +128,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
     setSelectedVehicleId(id);
     const vehicle = vehicles.find((item) => item.id === id);
     if (!vehicle) return;
-    const limit = Math.min(vehicle.capacity - 2, PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion);
+    const limit = resolveVehicleDefaultMaxSellable(vehicle.capacity);
     setCapacityText(String(vehicle.capacity)); setMaxSellableText(String(limit)); setCapacityError(null); setMaxSellableError(null);
     setDraft((current) => ({
       ...current,
@@ -162,7 +163,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
       return;
     }
     setCapacityError(null);
-    const limit = Math.min(parsed - 2, PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion);
+    const limit = resolveVehicleDefaultMaxSellable(parsed);
     setMaxSellableText(String(limit)); setMaxSellableError(null);
     setDraft((current) => ({ ...current, capacity: parsed, customMaxSellable: limit, vehicleSnapshot: undefined, benchmarkPax: Math.min(current.benchmarkPax, limit) }));
   };

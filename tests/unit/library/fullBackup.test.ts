@@ -119,6 +119,19 @@ describe('全量备份与非破坏恢复', () => {
     expect(() => inspectFullBackup(JSON.stringify(tampered))).toThrow('备份文件业务数据不一致');
   });
 
+  it('在写库前拒绝车型快照容量与默认最大可售人数矛盾的现代备份', async () => {
+    await seedBackupRows();
+    const raw = JSON.parse(await createFullBackup('0.1.0')) as {
+      tables: { pricingVersions: Array<{ inputs: PricingInput }> };
+    };
+    raw.tables.pricingVersions[0]!.inputs.vehicleSnapshot!.capacity = 13;
+    raw.tables.pricingVersions[0]!.inputs.vehicleSnapshot!.defaultMaxSellable = 9;
+    await db.transaction('rw', db.tables, async () => Promise.all(db.tables.map((table) => table.clear())));
+
+    await expect(restoreFullBackup(JSON.stringify(raw), 'merge')).rejects.toThrow('备份文件业务数据不一致：车型快照与核价参数不一致');
+    await expect(Promise.all(db.tables.map((table) => table.count()))).resolves.toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
   it('按 UTF-8 字节上限拒绝多字节超大备份', async () => {
     await seedBackupRows();
     const valid = JSON.parse(await createFullBackup('0.1.0')) as { appVersion: string };

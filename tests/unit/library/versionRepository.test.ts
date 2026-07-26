@@ -178,6 +178,8 @@ describe('product and pricing version repositories', () => {
   it('saves an immutable vehicle snapshot and normalized cost metadata', async () => {
     const product = await productRepository.create({ code: 'VEHICLE-SNAPSHOT', name: 'Vehicle snapshot', tags: [] });
     const inputs = createPricingInput();
+    inputs.capacity = 22;
+    inputs.customMaxSellable = 20;
     inputs.vehicleSnapshot = {
       id: 'coach-22',
       name: '22-seat coach',
@@ -207,6 +209,25 @@ describe('product and pricing version repositories', () => {
         expect.objectContaining({ category: 'Transport', note: 'Includes driver' })
       ])
     });
+  });
+
+  it('rejects a contradictory modern vehicle snapshot before saving a version', async () => {
+    const product = await productRepository.create({ code: 'INVALID-SNAPSHOT', name: 'Invalid snapshot', tags: [] });
+    const originalUpdatedAt = product.updatedAt;
+    const inputs = createPricingInput();
+    inputs.vehicleSnapshot = {
+      id: 'coach-22',
+      name: '22-seat coach',
+      capacity: 21,
+      defaultMaxSellable: 19,
+      prices: { low: 2_000, peak: 2_400, superPeak: 3_000 }
+    };
+
+    await expect(versionRepository.saveSnapshot(product.id, 'Must reject', inputs, calculatePricing(inputs)))
+      .rejects.toThrow('方案文件业务数据不一致：车型快照与核价参数不一致');
+
+    expect(await db.pricingVersions.where('productId').equals(product.id).count()).toBe(0);
+    expect((await db.products.get(product.id))?.updatedAt).toBe(originalUpdatedAt);
   });
 
   it('permanently deletes a product and all of its versions in one transaction', async () => {
