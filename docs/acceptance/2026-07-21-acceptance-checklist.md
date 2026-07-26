@@ -1,8 +1,8 @@
 # 旅游商品核价工具验收记录
 
-- 原验收日期：2026-07-22；最终修复复验：2026-07-26
+- 原验收日期：2026-07-22；最新发布刷新：2026-07-26（源码提交 `46db267`）
 - 验收版本：0.1.0
-- 结论：原规格中 18 项功能验收全部通过。2026-07-26 最终修复复验新增了渲染器信任、无效草稿阻断、费率边界、车型/成本快照、50 MiB 全量备份、永久删除、CNY 规范化和数据库 v2→v3 迁移覆盖；单元/组件、生产构建和源码 Electron 流程通过。新生成的未签名 Portable 在当前企业策略设备上仍被外部执行策略阻断，未宣称本轮在该设备上完成普通沙箱启动复验。
+- 结论：最新车型快照审计代码通过 262 项单元/组件检查、生产构建和 3 项源码 Electron 流程，并重新生成、校验了 Setup 与 Portable。当前两份新产物均未签名；本机企业 Code Integrity 3077/3033 明确阻止 Portable 解包载荷启动，因此本轮只确认规格第 1～17 项的源码/文件行为，第 18 项独立普通 Windows 启动不标记为通过。
 - 单独限制：本机企业级 Smart App Control/Code Integrity 策略禁止启动未签名的 NSIS 安装器，因此“NSIS 实际安装和卸载”专项不标记为通过。拦截发生在安装写入前，未关闭或绕过系统安全策略。
 - 安全提示口径：普通 SmartScreen 信誉提示在确认公司可信来源后可能提供“更多信息→仍要运行”；企业 Code Integrity/组织策略拒绝通常没有该入口，必须停止并联系 IT 或发布负责人，不能关闭或绕过安全控制。
 
@@ -19,8 +19,8 @@
 
 | 文件 | 字节数 | SHA-256 | 签名 |
 |---|---:|---|---|
-| `旅游商品核价工具-Setup-0.1.0.exe` | 105,807,754 | `3D6213811395708B41A2B0C877D5A2822187A1801B0F024D745912183A2F5386` | 未签名 |
-| `旅游商品核价工具-Portable-0.1.0.exe` | 105,577,928 | `9EF4DF0971BEABAE1A1D1986C50C8BA0EFE4CF82C830E76191294EA0B2D66343` | 未签名 |
+| `旅游商品核价工具-Setup-0.1.0.exe` | 105,808,374 | `DEAF142F2DC51AD9D637A5645C3FA8FDFF006ADEE0CACD9241A70CC9B28192E4` | 未签名（`NotSigned`） |
+| `旅游商品核价工具-Portable-0.1.0.exe` | 105,578,458 | `F3C1A10DAE4F5C6C807CEEA7A0B7C998843C5C7452A0FCFE274C41442901997E` | 未签名（`NotSigned`） |
 
 本版本没有配置付费代码签名证书和自定义图标；打包日志确认使用 Electron 默认图标。README 已明确向同事告知这两点及 SmartScreen 的安全处理原则。
 
@@ -39,34 +39,34 @@
 | 9 | 满载仍亏损时显示警告和满载亏损金额 | 通过 | `calculator.test.ts` 无保本点样例；`TierResultsTable.test.tsx` 断言中文警告与满载档 `-¥900` |
 | 10 | 第 3 部分人民币显示整数，内部精度不受影响 | 通过 | `format.test.ts` 整数格式；`buildPricingWorkbook.test.ts` “without rounding stored precision”；`TierResultsTable.test.tsx` |
 | 11 | 第 4 部分同时显示 CNY/USD/JPY/KRW 且保留两位小数 | 通过 | `PlatformCurrencyTable.test.tsx` “shows CNY USD JPY and KRW together with two decimals” |
-| 12 | 产品和多个历史版本关闭重启后不变 | 通过 | `product-version-exchange.spec.ts`；隔离打包载荷实测 V1 重启后存在，保本点仍为 5 |
+| 12 | 产品和多个历史版本关闭重启后不变 | 通过 | `product-version-exchange.spec.ts` 源码 Electron 隔离配置流程 |
 | 13 | 历史版本只能复制为新版本，原版本不变 | 通过 | `versionRepository.test.ts` “V2 while V1 remains…immutable”；`App.test.tsx` 历史草稿复制流程 |
 | 14 | 商品内覆盖车型价格或最大可售人数不修改车型库 | 通过 | `WorkbenchPage.test.tsx` “edits all three seasonal prices…and marks a vehicle override”；`product-version-exchange.spec.ts` 验证两端基础资料保留 |
-| 15 | 方案包在另一配置中导入后数据和核价结果一致 | 通过 | `product-version-exchange.spec.ts`；实际 Portable 第二隔离配置导入 `.tourplan`，源端/目标端保本点均为 5 |
+| 15 | 方案包在另一配置中导入后数据和核价结果一致 | 通过 | `product-version-exchange.spec.ts` 源端/目标端隔离配置导入流程 |
 | 16 | 同编号方案导入不覆盖本机数据 | 通过 | `planPackage.test.ts` “imports as a copy on a code conflict without overwriting…”；`product-version-exchange.spec.ts` |
-| 17 | Excel 可打开，六表完整且与所选版本一致 | 通过 | `export-files.spec.ts` 真实文件写入并用 ExcelJS 重新读取；隔离打包载荷实测 12,944 字节、6 表、ACCEPT-001/V1 一致 |
-| 18 | 没有开发环境时可在普通 Windows 独立启动使用 | 通过 | `packaged-app.spec.ts` 从 Portable EXE 的 `file://` 页面启动且重启保留数据；第二全新配置实际导入并读取保本点 |
+| 17 | Excel 可打开，六表完整且与所选版本一致 | 通过 | `export-files.spec.ts` 真实文件写入并用 ExcelJS 重新读取 |
+| 18 | 没有开发环境时可在普通 Windows 独立启动使用 | **本轮受外部策略阻塞** | 新 Portable 探测在窗口启动前退出码 1；同一时刻 Code Integrity 3077/3033 指向该 Portable 解包载荷不满足企业签名级别 |
 
 ## 自动门槛结果
 
 | 命令 | 结果 |
 |---|---|
-| `npm.cmd run check` | 通过：25 个测试文件、245 项测试 |
+| `npm.cmd run check` | 通过：26 个测试文件、262 项测试 |
 | `npm.cmd run build` | 通过：TypeScript、页面、Electron 主进程与预加载均构建成功 |
-| `npm.cmd run test:e2e` | 源码 Electron 3/3 通过；同轮打包前完整流程 4/4 通过。新打包后 Portable 子项被当前主机的未签名代码执行策略阻断，不能作为普通沙箱启动通过证据 |
-| `npm.cmd run dist:win` | 通过：生成 x64 NSIS 安装版和 Portable 免安装版 |
+| `npx.cmd playwright test tests/e2e/core-workbench.spec.ts tests/e2e/export-files.spec.ts tests/e2e/product-version-exchange.spec.ts` | 通过：源码 Electron 3/3 |
+| `npx.cmd playwright test tests/e2e/packaged-app.spec.ts` | **未通过（外部策略）**：新 Portable 在启动前退出码 1；Code Integrity 3077/3033 确认企业签名级别拦截 |
+| `npm.cmd run dist:win` | 通过：首次受限网络缺 Electron 缓存失败；获网络权限后同命令生成 x64 NSIS 与 Portable |
 | `powershell -ExecutionPolicy Bypass -File scripts/verify-package.ps1` | 通过：两个正式产物均存在且大小合理 |
-| 隔离打包载荷/Portable 迁移脚本 | 2026-07-22 原验收通过；2026-07-26 未在受策略阻断的新未签名产物上重复宣称通过 |
 
 Windows 下 `npm.cmd check` 会被 npm 解析为未知命令；按 `package.json` 脚本的正确等价语法 `npm.cmd run check` 执行。打包首次在受限网络中因 Electron 缓存下载被拒绝，获得允许后按相同命令重跑成功。
 
-2026-07-26 的 Electron 自动化在当前受管测试主机上需要测试代码显式禁用测试进程沙箱才能启动 Chromium 子进程；该测试参数只存在于 `tests/e2e`，没有进入应用主进程、打包配置、README 启动方式或正式快捷方式。未加该测试参数时，Electron 记录 GPU 子进程 `0xC0000135`/renderer launch failure；新未签名 Portable/解包 EXE 又受到企业 Code Integrity 执行阻断。因此本轮端到端功能结果与“普通用户沙箱启动”证据分开记录。
+2026-07-26 的 Electron 自动化在当前受管测试主机上需要测试代码显式禁用测试进程沙箱才能启动 Chromium 子进程；`rg` 复核 `src`、`electron-builder.yml`、`package.json`、`README.md` 的生产范围中 `--no-sandbox` 匹配为 0，仅 `tests/e2e` 有 4 处。新未签名 Portable 的测试探测即使带测试参数仍被企业 Code Integrity 阻止，所以本轮源码功能结果与“普通用户沙箱启动”证据严格分开记录。
 
 ## NSIS 安装/卸载专项
 
 - 结果：**受外部安全策略阻塞，不标记为通过**。
 - 已先校验自定义安装目录位于项目忽略的临时目录中；安装器在写入前被拦截，所以没有安装内容可卸载。
-- 系统证据为 Code Integrity 3077/3033：未签名安装器不符合当前企业签名级别策略。文件没有 `Zone.Identifier`，因此不是“解除锁定”可解决的下载标记问题。
+- 当前 Portable 探测的系统证据为 2026-07-26 10:53:33 的 Code Integrity 3077/3033：Portable 解包载荷不符合企业签名级别策略（Policy ID `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`）。两份正式产物 Authenticode 均为 `NotSigned`。
 - 该策略拒绝不同于可选择“仍要运行”的 SmartScreen 信誉提示；在此设备上没有用户级绕过路径，应停止重试并联系 IT 或发布负责人提供组织信任的签名产物。
 - 未尝试关闭 Smart App Control、修改企业策略或安装自签根证书。
 - 发布前建议：使用组织信任的 Windows 代码签名证书签名，然后在不强制拦截该签名的普通 Windows 验收机上补做 NSIS 安装→启动→卸载。

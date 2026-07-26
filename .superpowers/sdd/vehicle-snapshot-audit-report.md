@@ -7,7 +7,7 @@
 - Base: `a8a346d45d21662d10caeffb59bff3250e928c2f`
 - Implementation commit: `a5c4e21`
 - Scope: immutable vehicle snapshot integrity, deterministic legacy migration, complete version detail, and complete typed Excel audit export
-- Packaging: not regenerated; no release artifact or hash claim was changed
+- Packaging: initial implementation did not regenerate artifacts; the post-approval release refresh below supersedes that initial artifact status
 
 ## Exact invariant
 
@@ -124,3 +124,46 @@ PASS — no whitespace errors
 ```
 
 The tests separately prove that parking-only legacy data derives zero master prices, exact `vehicle-cost` wins over conflicting names, deliberate normalized aliases remain supported, and incidental substring labels never match.
+
+## Post-approval release refresh
+
+Release source: commit `46db2670fe5b7f9fe64572aa79ed593d9feb7e88`.
+
+### Fresh commands and results
+
+```text
+npm.cmd run check
+PASS — 26 files, 262/262 tests
+
+npm.cmd run build
+PASS — renderer, main, and preload; existing non-blocking 1.38 MB chunk warning
+
+npx.cmd playwright test tests/e2e/core-workbench.spec.ts tests/e2e/export-files.spec.ts tests/e2e/product-version-exchange.spec.ts
+PASS — 3/3 source Electron flows
+
+npm.cmd run dist:win
+FIRST ATTEMPT BLOCKED — restricted network could not fetch the missing Electron cache
+NETWORK-ENABLED RETRY PASS — generated current x64 NSIS and Portable artifacts
+
+powershell -ExecutionPolicy Bypass -File scripts/verify-package.ps1
+PASS — current Setup and Portable both exist and exceed the minimum size
+
+npx.cmd playwright test tests/e2e/packaged-app.spec.ts
+BLOCKED — 0/1; current Portable exited with code 1 before startup
+
+git diff --check
+PASS
+```
+
+### Current delivery artifacts
+
+| Artifact | Bytes | SHA-256 | Authenticode |
+|---|---:|---|---|
+| `旅游商品核价工具-Setup-0.1.0.exe` | 105,808,374 | `DEAF142F2DC51AD9D637A5645C3FA8FDFF006ADEE0CACD9241A70CC9B28192E4` | `NotSigned` |
+| `旅游商品核价工具-Portable-0.1.0.exe` | 105,578,458 | `F3C1A10DAE4F5C6C807CEEA7A0B7C998843C5C7452A0FCFE274C41442901997E` | `NotSigned` |
+
+The failed Portable probe is confirmed as an external enterprise-policy block: Code Integrity events 3077 and 3033 at `2026-07-26 10:53:33` identify the current Portable extraction payload and policy ID `{0283ac0f-fff1-49ae-ada1-8a933130cad6}`. No ordinary packaged startup is claimed.
+
+Production sandbox review found zero `--no-sandbox` matches in `src`, `electron-builder.yml`, `package.json`, and `README.md`; the four matches remain test-only under `tests/e2e`.
+
+Cleanup verification removed only exact `tour-pricing-*` test directories and the exact failed Playwright result directory, then confirmed zero remaining matching test temp directories and no running Electron/product process.
