@@ -128,19 +128,22 @@ function addProductVersionSheet(workbook: ExcelJS.Workbook, input: WorkbookExpor
     ['产品编号', input.product.code],
     ['版本', `V${input.version.versionNumber}`],
     ['版本名称', input.version.name],
+    ['车型', input.version.inputs.vehicleSnapshot?.name ?? '手动输入'],
     ['保存时间', new Date(input.version.createdAt)]
   ]);
-  sheet.getCell('B5').numFmt = 'yyyy-mm-dd hh:mm';
+  sheet.getCell('B6').numFmt = 'yyyy-mm-dd hh:mm';
   setWidths(sheet, [18, 24]);
   styleKeyValueSheet(sheet);
 }
 
 function addSeasonCostsSheet(workbook: ExcelJS.Workbook, input: WorkbookExportInput): void {
   const sheet = addSheet(workbook, SHEET_NAMES[1]);
-  sheet.addRow(['项目', '计费规则', '数量', '淡季', '旺季', '极旺季']);
+  sheet.addRow(['项目', '分类', '备注', '计费规则', '数量', '淡季', '旺季', '极旺季']);
   input.version.inputs.costs.forEach((cost) => {
     sheet.addRow([
       cost.name,
+      cost.category ?? '',
+      cost.note ?? '',
       cost.billingRule,
       cost.quantity,
       cost.prices.low,
@@ -148,7 +151,7 @@ function addSeasonCostsSheet(workbook: ExcelJS.Workbook, input: WorkbookExportIn
       cost.prices.superPeak
     ]);
   });
-  setWidths(sheet, [20, 16, 14, 16, 16, 16]);
+  setWidths(sheet, [20, 16, 24, 16, 14, 16, 16, 16]);
   styleTable(sheet);
 }
 

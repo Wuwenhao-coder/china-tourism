@@ -4,8 +4,10 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { db } from '../../src/renderer/db/database';
 import { productRepository } from '../../src/renderer/db/productRepository';
+import { versionRepository } from '../../src/renderer/db/versionRepository';
 import { ProductLibraryPage } from '../../src/renderer/features/products/ProductLibraryPage';
 import { PLAN_PACKAGE_V1_LIMITS } from '../../src/renderer/domain/library/schemas';
+import { calculatePricing } from '../../src/renderer/domain/pricing/calculator';
 
 beforeEach(async () => {
   await db.delete();
@@ -60,6 +62,66 @@ it('归档失败时给出可见提示，重试后真实归档并可恢复', asyn
   expect(await screen.findByText('外滩夜游')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '恢复 外滩夜游' }));
   expect(await screen.findByText('暂无已归档产品')).toBeVisible();
+});
+
+it('requires an explicit second confirmation before permanently deleting a product and its versions', async () => {
+  const product = await productRepository.create({ code: 'DELETE-UI', name: '待永久删除', tags: [] });
+  const input = {
+    capacity: 12,
+    customMaxSellable: 10,
+    season: 'peak' as const,
+    benchmarkPax: 8,
+    pricingMode: { kind: 'markup' as const, rate: 0.2 },
+    costs: [],
+    platforms: [{ id: 'direct', name: '直销', feeRate: 0 }],
+    currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }]
+  };
+  await versionRepository.saveSnapshot(product.id, 'V1', input, calculatePricing(input));
+  await productRepository.archive(product.id);
+  render(<ProductLibraryPage />);
+  fireEvent.click(screen.getByRole('tab', { name: '已归档' }));
+  const card = (await screen.findByText(product.name)).closest('article')!;
+
+  fireEvent.click(within(card).getByRole('button', { name: `永久删除 ${product.name}` }));
+  const dialog = await screen.findByRole('alertdialog', { name: `确认永久删除 ${product.name}` });
+  fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
+  expect(await db.products.get(product.id)).toBeDefined();
+  expect(await db.pricingVersions.where('productId').equals(product.id).count()).toBe(1);
+
+  fireEvent.click(within(card).getByRole('button', { name: `永久删除 ${product.name}` }));
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '确认永久删除' }));
+  await waitFor(() => expect(screen.queryByText(product.name)).not.toBeInTheDocument());
+  expect(await db.products.get(product.id)).toBeUndefined();
+  expect(await db.pricingVersions.where('productId').equals(product.id).count()).toBe(0);
+});
+
+it('shows status, latest version, vehicle, and updated time on each product card', async () => {
+  const product = await productRepository.create({ code: 'CARD-META', name: '运营信息卡片', tags: [] });
+  const input = {
+    capacity: 22,
+    customMaxSellable: 20,
+    season: 'peak' as const,
+    benchmarkPax: 10,
+    pricingMode: { kind: 'markup' as const, rate: 0.2 },
+    vehicleSnapshot: {
+      id: 'coach-22',
+      name: '22座中巴',
+      capacity: 22,
+      defaultMaxSellable: 20,
+      prices: { low: 1_600, peak: 1_800, superPeak: 2_200 }
+    },
+    costs: [],
+    platforms: [{ id: 'direct', name: '直销', feeRate: 0 }],
+    currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }]
+  };
+  await versionRepository.saveSnapshot(product.id, '运营版', input, calculatePricing(input));
+
+  render(<ProductLibraryPage />);
+  const card = (await screen.findByText(product.name)).closest('article')!;
+  expect(within(card).getByText('使用中')).toBeVisible();
+  expect(within(card).getByText('V1 · 运营版')).toBeVisible();
+  expect(within(card).getByText('车型：22座中巴')).toBeVisible();
+  expect(within(card).getByText(/最近修改：/)).toBeVisible();
 });
 
 it('把重复产品编号映射为字段级中文错误，修改后可重试成功', async () => {
@@ -133,5 +195,5 @@ function deferred<T>() {
 
 function record(id: string, code: string, name: string, archivedAt: string | null) {
   const now = new Date().toISOString();
-  return { id, code, name, tags: [], archivedAt, createdAt: now, updatedAt: now };
+  return { id, code, name, tags: [], archivedAt, createdAt: now, updatedAt: now, latestVersion: null };
 }

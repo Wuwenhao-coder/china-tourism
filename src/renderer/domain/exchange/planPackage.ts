@@ -8,6 +8,8 @@ import {
   tourPlanPackageSchema
 } from '../library/schemas';
 import { assertPlanPackageTextSize } from './planPackageSize';
+import { migratePricingVersion } from '../library/migrations';
+import { normalizeCurrencyCode, normalizePricingCurrencies } from '../pricing/currency';
 
 export const PLAN_PACKAGE_V1_RESULT_TOLERANCE = 1e-8;
 
@@ -69,7 +71,16 @@ export function validatePlanPackageValue(raw: unknown): TourPlanPackage {
   for (const version of parsed.data.versions) {
     assertVersionIntegrity(version);
   }
-  return parsed.data;
+  let migratedVersions: PricingVersionRecord[];
+  try {
+    migratedVersions = parsed.data.versions.map((version) => migratePricingVersion(version));
+  } catch {
+    throw new Error('方案文件业务数据不一致');
+  }
+  for (const version of migratedVersions) {
+    assertVersionIntegrity(version);
+  }
+  return { ...parsed.data, versions: migratedVersions };
 }
 
 export function assertPlanPackageTextLength(text: string) {
@@ -154,8 +165,13 @@ function assertVersionIntegrity(version: PricingVersionRecord) {
   if (
     !hasUnique(version.inputs.costs.map(({ id }) => id)) ||
     !hasUnique(version.inputs.platforms.map(({ id }) => id)) ||
-    !hasUnique(version.inputs.currencies.map(({ code }) => code))
+    !hasUnique(version.inputs.currencies.map(({ code }) => normalizeCurrencyCode(code)))
   ) {
+    throw new Error('方案文件业务数据不一致');
+  }
+  try {
+    normalizePricingCurrencies(version.inputs.currencies);
+  } catch {
     throw new Error('方案文件业务数据不一致');
   }
 

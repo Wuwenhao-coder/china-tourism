@@ -5,6 +5,8 @@ import {
   type PlatformRecord,
   type VehicleRecord
 } from './database';
+import { assertValidPlatformFeeRate } from '../domain/pricing/platformFee';
+import { CANONICAL_CNY, normalizeCurrencyCode } from '../domain/pricing/currency';
 
 function assertNonBlank(value: string, label: string): void {
   if (!value.trim()) {
@@ -35,14 +37,15 @@ function validateCostTemplate(record: CostTemplateRecord): void {
   if (record.defaultRule !== 'fixed' && record.defaultRule !== 'perTraveler') {
     throw new Error('Cost template rule must be fixed or perTraveler');
   }
+  if ((record.category ?? '').length > 2_000 || (record.note ?? '').length > 2_000) {
+    throw new Error('Cost template category and note are too long');
+  }
 }
 
 function validatePlatform(record: PlatformRecord): void {
   assertNonBlank(record.id, 'Platform id');
   assertNonBlank(record.name, 'Platform name');
-  if (!Number.isFinite(record.feeRate) || record.feeRate < 0 || record.feeRate >= 1) {
-    throw new Error('Platform fee rate must be greater than or equal to 0 and less than 1');
-  }
+  assertValidPlatformFeeRate(record.feeRate);
 }
 
 function validateCurrency(record: CurrencyRecord): void {
@@ -65,7 +68,11 @@ export const masterDataRepository = {
   listCostTemplates: () => db.costTemplates.orderBy('name').toArray(),
   async saveCostTemplate(record: CostTemplateRecord): Promise<string> {
     validateCostTemplate(record);
-    return db.costTemplates.put(structuredClone(record));
+    return db.costTemplates.put(structuredClone({
+      ...record,
+      category: record.category ?? '',
+      note: record.note ?? ''
+    }));
   },
   disableCostTemplate: (id: string) => db.costTemplates.update(id, { enabled: false }),
 
@@ -78,8 +85,25 @@ export const masterDataRepository = {
 
   listCurrencies: () => db.currencies.orderBy('code').toArray(),
   async saveCurrency(record: CurrencyRecord): Promise<string> {
-    validateCurrency(record);
-    return db.currencies.put(structuredClone(record));
+    const normalizedCode = normalizeCurrencyCode(record.code);
+    if (normalizedCode === CANONICAL_CNY.code) {
+      throw new Error('CNY is reserved and immutable');
+    }
+    const existing = (await db.currencies.toArray()).find(
+      (candidate) => normalizeCurrencyCode(candidate.code) === normalizedCode
+    );
+    if (existing && existing.code !== record.code.trim()) {
+      throw new Error('Currency code already exists');
+    }
+    const normalized = { ...record, code: normalizedCode };
+    validateCurrency(normalized);
+    return db.currencies.put(structuredClone(normalized));
   },
-  disableCurrency: (code: string) => db.currencies.update(code, { enabled: false })
+  async disableCurrency(code: string) {
+    const normalized = normalizeCurrencyCode(code);
+    if (normalized === CANONICAL_CNY.code) {
+      throw new Error('CNY is reserved and immutable');
+    }
+    return db.currencies.update(normalized, { enabled: false });
+  }
 };

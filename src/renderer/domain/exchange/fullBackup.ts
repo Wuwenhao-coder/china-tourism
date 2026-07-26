@@ -8,7 +8,9 @@ import {
   productRecordSchema
 } from '../library/schemas';
 import { validatePlanPackageValue } from './planPackage';
-import { assertPlanPackageTextSize } from './planPackageSize';
+import { assertFullBackupTextSize } from './planPackageSize';
+import { platformFeeRateSchema } from '../pricing/platformFee';
+import { CANONICAL_CNY, normalizeCurrencyCode } from '../pricing/currency';
 
 const requiredTables = ['vehicles', 'costTemplates', 'platforms', 'currencies', 'products', 'pricingVersions'] as const;
 type BackupTableName = typeof requiredTables[number];
@@ -31,13 +33,15 @@ const vehicleSchema = z.object({
 const costTemplateSchema = z.object({
   id: requiredStringSchema,
   name: requiredStringSchema,
+  category: limitedStringSchema.optional(),
+  note: limitedStringSchema.optional(),
   defaultRule: z.enum(['fixed', 'perTraveler']),
   enabled: z.boolean()
 }).strict();
 const platformSchema = z.object({
   id: requiredStringSchema,
   name: requiredStringSchema,
-  feeRate: finiteNumberSchema.min(0).lt(1),
+  feeRate: platformFeeRateSchema,
   enabled: z.boolean()
 }).strict();
 const currencySchema = z.object({
@@ -111,13 +115,13 @@ export async function createFullBackup(appVersion: string): Promise<string> {
       tables
     });
     const text = JSON.stringify(backup, null, 2);
-    assertPlanPackageTextSize(text);
+    assertFullBackupTextSize(text);
     return text;
   });
 }
 
 export function inspectFullBackup(text: string): FullBackup {
-  assertPlanPackageTextSize(text);
+  assertFullBackupTextSize(text);
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -227,10 +231,18 @@ function validateBackupValue(raw: unknown): FullBackup {
     if (parsed.error.issues.some(isSafetyLimitIssue)) throw new Error('文件过大或内容异常');
     throw new Error('备份文件内容不完整或已损坏');
   }
+  const costTemplates = parsed.data.tables.costTemplates.map((record) => ({
+    ...record,
+    category: record.category ?? '',
+    note: record.note ?? ''
+  }));
+  const currencies = normalizeBackupCurrencies(parsed.data.tables.currencies);
+  const migratedVersions: PricingVersionRecord[] = [];
+
   assertUnique(parsed.data.tables.vehicles.map(({ id }) => id));
-  assertUnique(parsed.data.tables.costTemplates.map(({ id }) => id));
+  assertUnique(costTemplates.map(({ id }) => id));
   assertUnique(parsed.data.tables.platforms.map(({ id }) => id));
-  assertUnique(parsed.data.tables.currencies.map(({ code }) => code));
+  assertUnique(currencies.map(({ code }) => normalizeCurrencyCode(code)));
   assertUnique(parsed.data.tables.products.map(({ id }) => id));
   assertUnique(parsed.data.tables.products.map(({ code }) => code));
   assertUnique(parsed.data.tables.pricingVersions.map(({ id }) => id));
@@ -241,13 +253,14 @@ function validateBackupValue(raw: unknown): FullBackup {
     const product = products.get(version.productId);
     if (!product) throw new Error('备份文件业务数据不一致');
     try {
-      validatePlanPackageValue({
+      const migrated = validatePlanPackageValue({
         format: 'china-tourism-plan',
         formatVersion: 1,
         exportedAt: parsed.data.exportedAt,
         product,
         versions: [version]
       });
+      migratedVersions.push(migrated.versions[0]!);
     } catch (caught) {
       if (caught instanceof Error && caught.message.includes('业务数据不一致')) {
         throw new Error('备份文件业务数据不一致');
@@ -255,7 +268,33 @@ function validateBackupValue(raw: unknown): FullBackup {
       throw new Error('备份文件内容不完整或已损坏');
     }
   }
-  return parsed.data;
+  return {
+    ...parsed.data,
+    tables: {
+      ...parsed.data.tables,
+      costTemplates,
+      currencies,
+      pricingVersions: migratedVersions
+    }
+  };
+}
+
+function normalizeBackupCurrencies(rows: CurrencyRecord[]): CurrencyRecord[] {
+  const normalized: CurrencyRecord[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const code = normalizeCurrencyCode(row.code);
+    if (!code || seen.has(code)) throw new Error('备份文件业务数据不一致');
+    seen.add(code);
+    if (code === CANONICAL_CNY.code) {
+      if (row.cnyPerUnit !== 1 || !row.enabled) throw new Error('备份文件业务数据不一致');
+      normalized.push({ ...CANONICAL_CNY });
+    } else {
+      normalized.push({ ...row, code });
+    }
+  }
+  if (!seen.has(CANONICAL_CNY.code)) normalized.push({ ...CANONICAL_CNY });
+  return normalized;
 }
 
 async function mergeConfigurationTable<

@@ -10,11 +10,6 @@ interface ImportDialogProps {
   fileApi?: Pick<AppApi, 'openTextFile'>;
 }
 
-const planFileFilters = [
-  { name: '旅游方案文件', extensions: ['tourplan'] },
-  { name: '兼容旧版 JSON 方案', extensions: ['json'] }
-];
-
 function defaultFileApi(): Pick<AppApi, 'openTextFile'> | undefined {
   return typeof window === 'undefined' ? undefined : window.appApi;
 }
@@ -59,7 +54,7 @@ export function ImportDialog({ onImport = importPlanPackage, onImported, onCance
     setPickerError('');
     setSelectionNotice('');
     try {
-      const selected = await fileApi.openTextFile({ filters: planFileFilters });
+      const selected = await fileApi.openTextFile({ kind: 'plan' });
       if (selected.canceled) {
         setSelectionNotice('已取消选择方案文件');
         return;

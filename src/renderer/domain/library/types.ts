@@ -10,6 +10,15 @@ export interface ProductRecord {
   updatedAt: string;
 }
 
+export interface ProductListRecord extends ProductRecord {
+  latestVersion: {
+    versionNumber: number;
+    name: string;
+    vehicleName: string;
+    createdAt: string;
+  } | null;
+}
+
 export interface PricingVersionRecord {
   id: string;
   productId: string;

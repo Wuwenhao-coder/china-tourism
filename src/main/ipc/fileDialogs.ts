@@ -1,11 +1,38 @@
 import { dialog } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
-import { MAX_OPEN_TEXT_FILE_BYTES, type FileResult, type OpenTextFileRequest, type OpenTextFileResult, type SaveFileRequest } from '../../shared/contracts';
+import {
+  MAX_BACKUP_FILE_BYTES,
+  MAX_PLAN_FILE_BYTES,
+  type FileFilter,
+  type FileResult,
+  type OpenTextFileRequest,
+  type OpenTextFileResult,
+  type SaveFileRequest
+} from '../../shared/contracts';
 
 const MAX_SAVE_FILE_BYTES = 50 * 1024 * 1024;
 const MAX_FILTERS = 5;
 const MAX_EXTENSIONS_PER_FILTER = 8;
 const MAX_FILENAME_LENGTH = 120;
+const OPEN_TEXT_OPERATIONS: Readonly<Record<OpenTextFileRequest['kind'], {
+  filters: FileFilter[];
+  maxBytes: number;
+}>> = Object.freeze({
+  plan: {
+    filters: [
+      { name: '旅游方案文件', extensions: ['tourplan'] },
+      { name: '兼容旧版 JSON 方案', extensions: ['json'] }
+    ],
+    maxBytes: MAX_PLAN_FILE_BYTES
+  },
+  backup: {
+    filters: [
+      { name: '旅游核价全量备份', extensions: ['tourbackup'] },
+      { name: '兼容旧版 JSON 备份', extensions: ['json'] }
+    ],
+    maxBytes: MAX_BACKUP_FILE_BYTES
+  }
+});
 
 interface SaveDialogSelection {
   canceled: boolean;
@@ -47,12 +74,13 @@ export async function writeSelectedFile(
 export async function openSelectedTextFile(
   selected: OpenDialogSelection,
   reader: TextReader,
-  getSize: FileSizeReader
+  getSize: FileSizeReader,
+  maxBytes: number
 ): Promise<OpenTextFileResult> {
   const filePath = selected.filePaths[0];
   if (selected.canceled || !filePath) return { canceled: true };
 
-  if (await getSize(filePath) > MAX_OPEN_TEXT_FILE_BYTES) {
+  if (await getSize(filePath) > maxBytes) {
     throw new Error('文件过大或内容异常');
   }
 
@@ -68,11 +96,17 @@ export async function saveFile(request: SaveFileRequest): Promise<FileResult> {
 }
 
 export async function openTextFile(request: OpenTextFileRequest): Promise<OpenTextFileResult> {
+  const operation = OPEN_TEXT_OPERATIONS[request.kind];
   const selected = await dialog.showOpenDialog({
     properties: ['openFile'],
-    filters: request.filters
+    filters: operation.filters
   });
-  return openSelectedTextFile(selected, (filePath) => readFile(filePath, 'utf8'), async (filePath) => (await stat(filePath)).size);
+  return openSelectedTextFile(
+    selected,
+    (filePath) => readFile(filePath, 'utf8'),
+    async (filePath) => (await stat(filePath)).size,
+    operation.maxBytes
+  );
 }
 
 export function registerFileDialogHandlers(
@@ -134,7 +168,13 @@ function assertSaveFileRequest(value: unknown): asserts value is SaveFileRequest
 }
 
 function assertOpenTextFileRequest(value: unknown): asserts value is OpenTextFileRequest {
-  if (!isRecord(value) || !isFileFilters(value.filters)) throw new Error('文件请求无效');
+  if (
+    !isRecord(value) ||
+    Object.keys(value).length !== 1 ||
+    (value.kind !== 'plan' && value.kind !== 'backup')
+  ) {
+    throw new Error('文件请求无效');
+  }
 }
 
 function isPlainFilename(value: unknown): value is string {
@@ -147,7 +187,7 @@ function isPlainFilename(value: unknown): value is string {
     && !/[<>:"/\\|?*\u0000-\u001F]/.test(value);
 }
 
-function isFileFilters(value: unknown): value is OpenTextFileRequest['filters'] {
+function isFileFilters(value: unknown): value is FileFilter[] {
   return Array.isArray(value)
     && value.length > 0
     && value.length <= MAX_FILTERS

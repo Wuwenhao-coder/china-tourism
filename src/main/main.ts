@@ -1,15 +1,19 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { openTextFile, registerFileDialogHandlers, saveFile } from './ipc/fileDialogs';
+import { resolveRendererTarget } from './rendererTarget';
 
 ipcMain.handle('app:get-version', () => app.getVersion());
 let mainWindow: BrowserWindow | undefined;
-const rendererEntryUrl = process.env.VITE_DEV_SERVER_URL ?? pathToFileURL(path.join(__dirname, '../dist/index.html')).href;
+const rendererTarget = resolveRendererTarget({
+  isPackaged: app.isPackaged,
+  devServerUrl: process.env.VITE_DEV_SERVER_URL,
+  bundledEntry: path.join(__dirname, '../dist/index.html')
+});
 
 registerFileDialogHandlers(ipcMain, {
   getExpectedWebContents: () => mainWindow?.webContents,
-  getExpectedMainFrameUrl: () => rendererEntryUrl,
+  getExpectedMainFrameUrl: () => rendererTarget.trustedUrl,
   saveFile,
   openTextFile
 });
@@ -30,9 +34,9 @@ app.whenReady().then(() => {
 
   mainWindow.on('closed', () => { mainWindow = undefined; });
 
-  if (process.env.VITE_DEV_SERVER_URL) {
-    void mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+  if (rendererTarget.kind === 'url') {
+    void mainWindow.loadURL(rendererTarget.url);
   } else {
-    void mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    void mainWindow.loadFile(rendererTarget.filePath);
   }
 });

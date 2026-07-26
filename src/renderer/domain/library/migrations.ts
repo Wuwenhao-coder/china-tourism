@@ -1,0 +1,53 @@
+import { calculatePricing, type PricingInput, type VehicleSnapshot } from '../pricing/calculator';
+import { normalizePricingCurrencies } from '../pricing/currency';
+import type { PricingVersionRecord } from './types';
+
+export function migratePricingInput(input: PricingInput): PricingInput {
+  const costs = input.costs.map((cost) => ({
+    ...cost,
+    category: cost.category ?? '',
+    note: cost.note ?? ''
+  }));
+  return {
+    ...structuredClone(input),
+    vehicleSnapshot: input.vehicleSnapshot
+      ? structuredClone(input.vehicleSnapshot)
+      : deriveLegacyVehicleSnapshot(input),
+    costs,
+    currencies: normalizePricingCurrencies(input.currencies)
+  };
+}
+
+export function migratePricingVersion(version: PricingVersionRecord): PricingVersionRecord {
+  const needsMigration = !version.inputs.vehicleSnapshot ||
+    version.inputs.costs.some((cost) => cost.category === undefined || cost.note === undefined) ||
+    !currenciesAreCanonical(version.inputs);
+  const inputs = migratePricingInput(version.inputs);
+  return {
+    ...structuredClone(version),
+    inputs,
+    results: needsMigration ? calculatePricing(inputs) : structuredClone(version.results)
+  };
+}
+
+function currenciesAreCanonical(input: PricingInput): boolean {
+  try {
+    return JSON.stringify(normalizePricingCurrencies(input.currencies)) === JSON.stringify(input.currencies);
+  } catch {
+    return false;
+  }
+}
+
+function deriveLegacyVehicleSnapshot(input: PricingInput): VehicleSnapshot {
+  const vehicleCost = input.costs.find(({ id }) => id === 'vehicle-cost')
+    ?? input.costs.find(({ name }) => /vehicle|车辆|车费/i.test(name));
+  return {
+    id: 'legacy-manual',
+    name: '手动输入（旧版本）',
+    capacity: input.capacity,
+    defaultMaxSellable: Math.max(1, input.capacity - 2),
+    prices: vehicleCost
+      ? structuredClone(vehicleCost.prices)
+      : { low: 0, peak: 0, superPeak: 0 }
+  };
+}

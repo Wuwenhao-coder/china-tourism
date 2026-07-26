@@ -2,16 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APP_VERSION } from '../../appVersion';
 import { productRepository } from '../../db/productRepository';
 import { createFullBackup, restoreFullBackup, type RestoreSummary } from '../../domain/exchange/fullBackup';
-import type { ProductRecord } from '../../domain/library/types';
+import type { ProductListRecord, ProductRecord } from '../../domain/library/types';
 import { PLAN_PACKAGE_V1_LIMITS } from '../../domain/library/schemas';
-import { assertPlanPackageTextSize, isPlanPackageFileByteLengthAllowed } from '../../domain/exchange/planPackageSize';
+import { assertFullBackupTextSize, isFullBackupFileByteLengthAllowed } from '../../domain/exchange/planPackageSize';
 import type { AppApi } from '../../../shared/contracts';
 
 interface ProductRepository {
   create(input: Pick<ProductRecord, 'code' | 'name' | 'tags'>): PromiseLike<ProductRecord>;
-  list(archived: boolean): PromiseLike<ProductRecord[]>;
+  list(archived: boolean): PromiseLike<ProductListRecord[]>;
   archive(id: string): PromiseLike<void>;
   restore(id: string): PromiseLike<void>;
+  deletePermanent(id: string): PromiseLike<void>;
 }
 type LibraryTab = 'active' | 'archived';
 
@@ -62,7 +63,7 @@ function defaultFileApi(): Pick<AppApi, 'saveFile' | 'openTextFile'> | undefined
 export function ProductLibraryPage({ repository = productRepository, onOpenProduct, onUseProduct, onImportPlan, backupActions = defaultBackupActions, fileApi = defaultFileApi() }: ProductLibraryPageProps) {
   const [tab, setTab] = useState<LibraryTab>('active');
   const [query, setQuery] = useState('');
-  const [products, setProducts] = useState<ProductRecord[]>([]);
+  const [products, setProducts] = useState<ProductListRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState<{ message: string; label: string; retry: () => Promise<void> } | null>(null);
@@ -73,6 +74,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupError, setBackupError] = useState<RetryableBackupError>();
   const [restoreNotice, setRestoreNotice] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<ProductListRecord | null>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
   const tabRef = useRef(tab);
   const loadRequestId = useRef(0);
@@ -114,6 +116,18 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
       }
     };
     await operation();
+  };
+
+  const permanentlyDelete = async (product: ProductListRecord) => {
+    try {
+      await repository.deletePermanent(product.id);
+      setDeleteTarget(null);
+      setActionError(null);
+      await load(true);
+    } catch (caught) {
+      const retry = async () => permanentlyDelete(product);
+      setActionError({ message: `永久删除失败：${messageOf(caught)}`, label: '重试永久删除', retry });
+    }
   };
 
   const saveProduct = async () => {
@@ -193,7 +207,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
     setBackupError(undefined);
     setRestoreNotice('');
     try {
-      assertPlanPackageTextSize(text);
+      assertFullBackupTextSize(text);
       const summary = await backupActions.restore(text, 'merge');
       setRestoreNotice(`恢复完成：新增 ${summary.added} 条，创建副本 ${summary.copied} 条，跳过相同记录 ${summary.skipped} 条。现有数据未被清空或覆盖。`);
       await load(tabRef.current === 'archived');
@@ -206,7 +220,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
 
   const restoreBackup = async (file: File | undefined) => {
     if (!file || backupBusy) return;
-    if (!isPlanPackageFileByteLengthAllowed(file.size)) {
+    if (!isFullBackupFileByteLengthAllowed(file.size)) {
       setRestoreNotice('');
       setBackupError({ message: '文件过大或内容异常', retryLabel: '重试恢复全量备份', retry: () => restoreBackup(file) });
       return;
@@ -223,7 +237,7 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
     setBackupError(undefined);
     setRestoreNotice('');
     try {
-      const selected = await fileApi.openTextFile({ filters: backupFileFilters });
+      const selected = await fileApi.openTextFile({ kind: 'backup' });
       if (selected.canceled) {
         setRestoreNotice('已取消选择全量备份文件');
         return;
@@ -270,12 +284,20 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
         <div className="product-grid">
           {visibleProducts.map((product) => (
             <article className="card product-card" key={product.id}>
-              <div><span className="status-badge">{product.code}</span><h2>{product.name}</h2><p>{product.tags.length ? product.tags.join(' · ') : '暂无标签'}</p></div>
+              <div>
+                <div className="row-actions"><span className="status-badge">{product.code}</span><span className="status-badge">{product.archivedAt ? '已归档' : '使用中'}</span></div>
+                <h2>{product.name}</h2>
+                <p>{product.tags.length ? product.tags.join(' · ') : '暂无标签'}</p>
+                <p>{product.latestVersion ? `V${product.latestVersion.versionNumber} · ${product.latestVersion.name}` : '尚无版本'}</p>
+                <p>车型：{product.latestVersion?.vehicleName ?? '尚未选择'}</p>
+                <p>最近修改：{formatDate(product.updatedAt)}</p>
+              </div>
               <div className="row-actions">
                 <button type="button" onClick={() => onOpenProduct?.(product.id)}>查看版本</button>
                 {tab === 'active' && <button type="button" onClick={() => onUseProduct?.(product.id)}>继续核价</button>}
                 {tab === 'active' && <button className="text-button" type="button" onClick={() => { setCodeError(''); setFormError(''); setForm({ source: product, code: `${product.code}-COPY`, name: `${product.name}（副本）`, tags: product.tags.join('，') }); }}>复制产品</button>}
                 <button className={tab === 'active' ? 'danger' : 'text-button'} type="button" aria-label={`${tab === 'active' ? '归档' : '恢复'} ${product.name}`} onClick={() => void runProductAction(product, tab === 'active' ? 'archive' : 'restore')}>{tab === 'active' ? '归档' : '恢复'}</button>
+                {tab === 'archived' && <button className="danger" type="button" aria-label={`永久删除 ${product.name}`} onClick={() => setDeleteTarget(product)}>永久删除</button>}
               </div>
             </article>
           ))}
@@ -293,6 +315,18 @@ export function ProductLibraryPage({ repository = productRepository, onOpenProdu
           {formError && <p className="field-error" role="alert">{formError}</p>}
           <div className="row-actions"><button type="submit" disabled={saving}>{saving ? '正在保存…' : '保存产品'}</button><button className="text-button" type="button" onClick={() => setForm(null)}>取消</button></div>
         </form>
+      )}
+      {deleteTarget && (
+        <div className="dialog-backdrop">
+          <section className="dialog-card" role="alertdialog" aria-modal="true" aria-label={`确认永久删除 ${deleteTarget.name}`}>
+            <h2>确认永久删除</h2>
+            <p>将永久删除“{deleteTarget.name}”及其全部核价版本，此操作无法撤销。</p>
+            <div className="row-actions">
+              <button className="danger" type="button" onClick={() => void permanentlyDelete(deleteTarget)}>确认永久删除</button>
+              <button className="text-button" type="button" onClick={() => setDeleteTarget(null)}>取消</button>
+            </div>
+          </section>
+        </div>
       )}
     </section>
   );
@@ -327,4 +361,17 @@ function downloadTextFile(text: string, filename: string) {
     anchor.remove();
     URL.revokeObjectURL(url);
   }
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      }).format(date);
 }

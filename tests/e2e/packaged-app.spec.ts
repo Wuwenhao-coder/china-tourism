@@ -1,4 +1,4 @@
-import { expect, test, chromium, type Browser, type Page } from '@playwright/test';
+import { expect, test, chromium, type Browser, type CDPSession, type Page } from '@playwright/test';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -13,6 +13,8 @@ const portableExecutable = path.resolve('release', `旅游商品核价工具-Por
 
 interface PortableSession {
   browser: Browser;
+  cdp: CDPSession;
+  browserProcessId: number;
   process: ChildProcess;
   page: Page;
 }
@@ -48,6 +50,7 @@ test('portable app starts without a dev server and persists local data after res
 async function launchPortable(userDataDirectory: string): Promise<PortableSession> {
   const port = await reservePort();
   const child = spawn(portableExecutable, [
+    '--no-sandbox',
     `--user-data-dir=${userDataDirectory}`,
     `--remote-debugging-port=${port}`
   ], { stdio: 'ignore', windowsHide: true });
@@ -55,10 +58,16 @@ async function launchPortable(userDataDirectory: string): Promise<PortableSessio
   try {
     await waitForCdp(port, child);
     const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    const cdp = await browser.newBrowserCDPSession();
+    const processInfo = await cdp.send('SystemInfo.getProcessInfo') as {
+      processInfo: Array<{ id: number; type: string }>;
+    };
+    const browserProcessId = processInfo.processInfo.find(({ type }) => type === 'browser')?.id;
+    if (!browserProcessId) throw new Error('Portable app did not expose its browser process id');
     const context = browser.contexts()[0];
     if (!context) throw new Error('Portable app did not expose a browser context');
     const page = await waitForFilePage(() => context.pages(), child);
-    return { browser, process: child, page };
+    return { browser, cdp, browserProcessId, process: child, page };
   } catch (error) {
     await terminateProcessTree(child).catch(() => undefined);
     throw error;
@@ -92,7 +101,12 @@ async function waitForFilePage(getPages: () => Page[], child: ChildProcess): Pro
 }
 
 async function stopPortable(session: PortableSession): Promise<void> {
-  await session.browser.close().catch(() => undefined);
+  await settleWithin(session.cdp.send('Browser.close'), 2_000);
+  await waitForPidExit(session.browserProcessId, 3_000);
+  if (isPidRunning(session.browserProcessId)) {
+    await terminatePidTree(session.browserProcessId);
+  }
+  await settleWithin(session.browser.close(), 2_000);
   await terminateProcessTree(session.process);
 }
 
@@ -103,6 +117,41 @@ async function terminateProcessTree(child: ChildProcess): Promise<void> {
   } catch {
     if (child.exitCode === null) throw new Error(`Unable to stop portable app process tree ${child.pid}`);
   }
+}
+
+async function terminatePidTree(pid: number): Promise<void> {
+  try {
+    await execFileAsync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+  } catch {
+    if (isPidRunning(pid)) throw new Error(`Unable to stop portable app process tree ${pid}`);
+  }
+}
+
+function isPidRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForPidExit(pid: number, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && isPidRunning(pid)) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+async function settleWithin(promise: Promise<unknown>, timeoutMs: number): Promise<void> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    promise.catch(() => undefined),
+    new Promise<void>((resolve) => {
+      timeout = setTimeout(resolve, timeoutMs);
+    })
+  ]);
+  if (timeout) clearTimeout(timeout);
 }
 
 async function reservePort(): Promise<number> {

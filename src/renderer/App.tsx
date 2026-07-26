@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { versionRepository } from './db/versionRepository';
 import { db } from './db/database';
 import { calculatePricing, type PricingInput, type PricingResult } from './domain/pricing/calculator';
@@ -43,6 +43,14 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
   const activeProductIdRef = useRef(activeProductId);
   pageRef.current = page;
   activeProductIdRef.current = activeProductId;
+  const draftIsValid = useMemo(() => {
+    try {
+      calculatePricing(draft);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [draft]);
 
   const invalidateSavePreparation = () => {
     savePrepareRequestId.current += 1;
@@ -84,6 +92,11 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
     const productId = activeProductId;
     const requestId = ++savePrepareRequestId.current;
     setSaveDialog(undefined);
+    if (!isValidDraft(draft)) {
+      setPreparingSave(false);
+      setNotice('请先修正当前工作台中的无效字段，计算结果恢复后才能保存。');
+      return;
+    }
     if (!productId) {
       setPreparingSave(false);
       setNotice('请先在产品库新建或选择产品，当前草稿会保留。');
@@ -168,7 +181,7 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
               draft={draft}
               setDraft={setDraft}
               preserveLoadedDraft={preserveLoadedDraft}
-              headerActions={<button className="primary-button" type="button" disabled={preparingSave} onClick={() => void prepareSave()}>{preparingSave ? '正在准备保存…' : '保存当前草稿'}</button>}
+              headerActions={<button className="primary-button" type="button" disabled={preparingSave || !draftIsValid} onClick={() => void prepareSave()}>{preparingSave ? '正在准备保存…' : '保存当前草稿'}</button>}
             />
           )}
           {page === 'products' && <ProductLibraryPage onOpenProduct={(productId) => { setDetailProductId(productId); navigate('product-detail'); }} onUseProduct={useProduct} onImportPlan={() => setShowImportDialog(true)} />}
@@ -184,6 +197,15 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
 
 function messageOf(caught: unknown) {
   return caught instanceof Error ? caught.message : '请稍后重试';
+}
+
+function isValidDraft(draft: PricingDraft): boolean {
+  try {
+    calculatePricing(draft);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function planPackageFilename(versionId: string) {

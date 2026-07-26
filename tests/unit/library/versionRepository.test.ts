@@ -175,6 +175,52 @@ describe('product and pricing version repositories', () => {
     expect((await versionRepository.get(v2.id))?.results).toEqual(expectedV1.results);
   });
 
+  it('saves an immutable vehicle snapshot and normalized cost metadata', async () => {
+    const product = await productRepository.create({ code: 'VEHICLE-SNAPSHOT', name: 'Vehicle snapshot', tags: [] });
+    const inputs = createPricingInput();
+    inputs.vehicleSnapshot = {
+      id: 'coach-22',
+      name: '22-seat coach',
+      capacity: 22,
+      defaultMaxSellable: 20,
+      prices: { low: 2_000, peak: 2_400, superPeak: 3_000 }
+    };
+    inputs.costs[0] = {
+      ...inputs.costs[0]!,
+      category: 'Transport',
+      note: 'Includes driver'
+    };
+
+    const saved = await versionRepository.saveSnapshot(product.id, 'Vehicle audit', inputs, calculatePricing(inputs));
+    inputs.vehicleSnapshot.name = 'Changed after save';
+    inputs.costs[0]!.note = 'Changed after save';
+
+    expect((await versionRepository.get(saved.id))?.inputs).toMatchObject({
+      vehicleSnapshot: {
+        id: 'coach-22',
+        name: '22-seat coach',
+        capacity: 22,
+        defaultMaxSellable: 20,
+        prices: { low: 2_000, peak: 2_400, superPeak: 3_000 }
+      },
+      costs: expect.arrayContaining([
+        expect.objectContaining({ category: 'Transport', note: 'Includes driver' })
+      ])
+    });
+  });
+
+  it('permanently deletes a product and all of its versions in one transaction', async () => {
+    const product = await productRepository.create({ code: 'DELETE-CASCADE', name: 'Delete cascade', tags: [] });
+    const inputs = createPricingInput();
+    await versionRepository.saveSnapshot(product.id, 'V1', inputs, calculatePricing(inputs));
+    await versionRepository.saveSnapshot(product.id, 'V2', inputs, calculatePricing(inputs));
+
+    await productRepository.deletePermanent(product.id);
+
+    expect(await db.products.get(product.id)).toBeUndefined();
+    expect(await db.pricingVersions.where('productId').equals(product.id).count()).toBe(0);
+  });
+
   it('enforces one version number per product and serializes concurrent snapshots', async () => {
     const product = await productRepository.create({ code: 'SH-DT-002', name: 'Constraint product', tags: [] });
     const snapshots = await Promise.all([
@@ -228,5 +274,79 @@ describe('product and pricing version repositories', () => {
     await db.open();
 
     expect(await db.currencies.get('LEGACY')).toMatchObject({ name: 'Legacy Currency', cnyPerUnit: 1.5 });
+  });
+
+  it('upgrades version 2 snapshots and master data to vehicle/cost metadata with one canonical CNY', async () => {
+    await db.delete();
+    db.close();
+
+    class VersionTwoDatabase extends Dexie {
+      costTemplates!: Table<Record<string, unknown>, string>;
+      currencies!: Table<Record<string, unknown>, string>;
+      products!: Table<Record<string, unknown>, string>;
+      pricingVersions!: Table<Record<string, unknown>, string>;
+
+      constructor() {
+        super('china-tourism-pricing');
+        this.version(2).stores({
+          vehicles: 'id,name,enabled',
+          costTemplates: 'id,name,enabled',
+          platforms: 'id,name,enabled',
+          currencies: 'code,enabled',
+          products: 'id,&code,name,archivedAt,updatedAt',
+          pricingVersions: 'id,&[productId+versionNumber],productId,createdAt'
+        });
+      }
+    }
+
+    const legacyInput = createPricingInput();
+    legacyInput.currencies[0]!.code = 'cny';
+    const legacyProduct = {
+      id: 'legacy-product',
+      code: 'LEGACY-V2',
+      name: 'Legacy product',
+      tags: [],
+      archivedAt: null,
+      createdAt: '2026-07-20T00:00:00.000Z',
+      updatedAt: '2026-07-20T01:00:00.000Z'
+    };
+    const legacy = new VersionTwoDatabase();
+    await legacy.open();
+    await legacy.costTemplates.add({ id: 'legacy-cost', name: 'Legacy cost', defaultRule: 'fixed', enabled: true });
+    await legacy.currencies.bulkAdd([
+      { code: 'CNY', name: 'Bad CNY', symbol: '?', cnyPerUnit: 2, enabled: false },
+      { code: 'cny', name: 'Lowercase CNY', symbol: '¥', cnyPerUnit: 1, enabled: true },
+      { code: 'usd', name: 'US Dollar', symbol: '$', cnyPerUnit: 7.2, enabled: true }
+    ]);
+    await legacy.products.add(legacyProduct);
+    await legacy.pricingVersions.add({
+      id: 'legacy-version',
+      productId: legacyProduct.id,
+      versionNumber: 1,
+      name: 'Legacy V1',
+      description: '',
+      createdAt: legacyProduct.updatedAt,
+      schemaVersion: 1,
+      inputs: legacyInput,
+      results: calculatePricing(legacyInput)
+    });
+    legacy.close();
+
+    await db.open();
+
+    expect(await db.costTemplates.get('legacy-cost')).toMatchObject({ category: '', note: '' });
+    expect((await db.currencies.toArray()).filter(({ code }) => code === 'CNY')).toEqual([
+      expect.objectContaining({ code: 'CNY', name: '人民币', symbol: '¥', cnyPerUnit: 1, enabled: true })
+    ]);
+    expect(await db.currencies.get('cny')).toBeUndefined();
+    expect(await db.currencies.get('USD')).toMatchObject({ code: 'USD', cnyPerUnit: 7.2 });
+    const upgraded = await db.pricingVersions.get('legacy-version');
+    expect(upgraded?.inputs.vehicleSnapshot).toMatchObject({
+      id: 'legacy-manual',
+      capacity: 12,
+      defaultMaxSellable: 10
+    });
+    expect(upgraded?.inputs.costs.every((cost) => cost.category === '' && cost.note === '')).toBe(true);
+    expect(upgraded?.results).toEqual(calculatePricing(upgraded!.inputs));
   });
 });

@@ -3,6 +3,8 @@ import type { PricingInput, PricingResult } from '../domain/pricing/calculator';
 import type { PricingVersionRecord } from '../domain/library/types';
 import { PLAN_PACKAGE_V1_LIMITS } from '../domain/library/schemas';
 import { encodePlanPackage, validatePlanPackageValue } from '../domain/exchange/planPackage';
+import { migratePricingInput } from '../domain/library/migrations';
+import { calculatePricing } from '../domain/pricing/calculator';
 
 async function saveSnapshot(
   productId: string,
@@ -13,6 +15,8 @@ async function saveSnapshot(
 ) {
   assertTextLength('版本名称', name);
   assertTextLength('版本说明', description);
+  const migratedInputs = migratePricingInput(inputs);
+  const migratedResults = calculatePricing(migratedInputs);
   return db.transaction('rw', db.products, db.pricingVersions, async () => {
     const product = await db.products.get(productId);
     if (!product) {
@@ -28,8 +32,8 @@ async function saveSnapshot(
       description,
       createdAt: new Date().toISOString(),
       schemaVersion: 1,
-      inputs: structuredClone(inputs),
-      results: structuredClone(results)
+      inputs: structuredClone(migratedInputs),
+      results: structuredClone(migratedResults)
     };
 
     const packageValue = validatePlanPackageValue({

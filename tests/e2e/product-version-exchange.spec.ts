@@ -186,7 +186,7 @@ test('saves V1/V2, exchanges one version safely, and restores backups without ov
 
 async function launchWithUserData(userDataDirectory: string) {
   return electron.launch({
-    args: ['dist-electron/main.js', `--user-data-dir=${userDataDirectory}`]
+    args: ['dist-electron/main.js', '--no-sandbox', `--user-data-dir=${userDataDirectory}`]
   });
 }
 

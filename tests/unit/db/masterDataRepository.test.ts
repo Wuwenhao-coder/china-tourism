@@ -80,21 +80,56 @@ describe('masterDataRepository', () => {
     await masterDataRepository.saveCostTemplate({
       id: 'custom-cost',
       name: 'Custom cost',
+      category: 'Local services',
+      note: 'Confirm before departure',
       defaultRule: 'fixed',
       enabled: true
     });
 
     expect((await masterDataRepository.listCostTemplates()).find((item) => item.id === 'custom-cost')).toMatchObject({
       name: 'Custom cost',
+      category: 'Local services',
+      note: 'Confirm before departure',
       defaultRule: 'fixed',
       enabled: true
     });
   });
 
+  it('normalizes currency codes and protects the one canonical CNY record', async () => {
+    await masterDataRepository.saveCurrency({
+      code: ' eur ',
+      name: 'Euro',
+      symbol: '€',
+      cnyPerUnit: 8.1,
+      enabled: true
+    });
+    expect(await db.currencies.get('EUR')).toMatchObject({ code: 'EUR', cnyPerUnit: 8.1 });
+
+    await expect(masterDataRepository.saveCurrency({
+      code: 'eur',
+      name: 'Duplicate Euro',
+      symbol: '€',
+      cnyPerUnit: 8.2,
+      enabled: true
+    })).rejects.toThrow('Currency code already exists');
+    await expect(masterDataRepository.saveCurrency({
+      code: 'cny',
+      name: 'Fake CNY',
+      symbol: '?',
+      cnyPerUnit: 2,
+      enabled: true
+    })).rejects.toThrow('CNY is reserved and immutable');
+    await expect(masterDataRepository.disableCurrency('cny')).rejects.toThrow('CNY is reserved and immutable');
+
+    expect((await masterDataRepository.listCurrencies()).filter(({ code }) => code === 'CNY')).toEqual([
+      expect.objectContaining({ code: 'CNY', cnyPerUnit: 1, enabled: true })
+    ]);
+  });
+
   it('rejects out-of-range platform fees and invalid manual exchange rates', async () => {
     await expect(
       masterDataRepository.savePlatform({ id: 'invalid-fee', name: 'Invalid', feeRate: 1, enabled: true })
-    ).rejects.toThrow('Platform fee rate must be greater than or equal to 0 and less than 1');
+    ).rejects.toThrow('Platform fee rate must be between 0 and 0.9999');
     await expect(
       masterDataRepository.saveCurrency({
         code: 'BAD',
@@ -104,6 +139,24 @@ describe('masterDataRepository', () => {
         enabled: true
       })
     ).rejects.toThrow('Exchange rate must be a positive finite number');
+  });
+
+  it('uses the same 99.99% inclusive platform-fee boundary as the calculator', async () => {
+    await expect(masterDataRepository.savePlatform({
+      id: 'maximum-fee',
+      name: 'Maximum fee',
+      feeRate: 0.9999,
+      enabled: true
+    })).resolves.toBe('maximum-fee');
+
+    for (const feeRate of [0.99991, 0.99999, 1]) {
+      await expect(masterDataRepository.savePlatform({
+        id: `invalid-${feeRate}`,
+        name: 'Invalid fee',
+        feeRate,
+        enabled: true
+      })).rejects.toThrow('Platform fee rate must be between 0 and 0.9999');
+    }
   });
 
   it('can disable each kind of master-data record without deleting it', async () => {
@@ -117,11 +170,12 @@ describe('masterDataRepository', () => {
     await masterDataRepository.disableVehicle('van7');
     await masterDataRepository.disableCostTemplate('cost-1');
     await masterDataRepository.disablePlatform('direct');
-    await masterDataRepository.disableCurrency('CNY');
+    await masterDataRepository.disableCurrency('USD');
 
     expect((await masterDataRepository.listVehicles()).find((item) => item.id === 'van7')?.enabled).toBe(false);
     expect((await masterDataRepository.listCostTemplates()).find((item) => item.id === 'cost-1')?.enabled).toBe(false);
     expect((await masterDataRepository.listPlatforms()).find((item) => item.id === 'direct')?.enabled).toBe(false);
-    expect((await masterDataRepository.listCurrencies()).find((item) => item.code === 'CNY')?.enabled).toBe(false);
+    expect((await masterDataRepository.listCurrencies()).find((item) => item.code === 'USD')?.enabled).toBe(false);
+    expect((await masterDataRepository.listCurrencies()).find((item) => item.code === 'CNY')?.enabled).toBe(true);
   });
 });

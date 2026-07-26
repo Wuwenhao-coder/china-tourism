@@ -43,10 +43,7 @@ it('uses the native text-file bridge and validates selected content before impor
   expect(await screen.findByText('已选择：native-plan.json')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '开始导入' }));
 
-  await waitFor(() => expect(openTextFile).toHaveBeenCalledWith({ filters: [
-    { name: '旅游方案文件', extensions: ['tourplan'] },
-    { name: '兼容旧版 JSON 方案', extensions: ['json'] }
-  ] }));
+  await waitFor(() => expect(openTextFile).toHaveBeenCalledWith({ kind: 'plan' }));
   expect(onImport).toHaveBeenCalledWith('{"format":"china-tourism-plan"}');
 });
 

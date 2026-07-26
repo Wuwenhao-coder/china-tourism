@@ -93,6 +93,15 @@ describe('platform and currency calculations', () => {
     expect(result.platforms[2]?.currencyPrices.USD).toBeCloseTo(666 / 0.88 / 7.3, 10);
     expect(result.platforms[2]?.currencyPrices.JPY).toBeCloseTo(666 / 0.88 / 0.05, 10);
   });
+
+  it('accepts the shared maximum platform fee of exactly 99.99%', () => {
+    const result = calculatePricing({
+      ...baseInput,
+      platforms: [{ id: 'max', name: 'Maximum fee', feeRate: 0.9999 }]
+    });
+
+    expect(result.platforms[0]?.cnyPrice).toBeCloseTo(6_660_000, 5);
+  });
 });
 
 describe('input validation', () => {
@@ -117,7 +126,7 @@ describe('input validation', () => {
     }
   );
 
-  it.each([-0.01, 1, Number.NaN, Number.POSITIVE_INFINITY])(
+  it.each([-0.01, 0.99991, 0.99999, 1, Number.NaN, Number.POSITIVE_INFINITY])(
     'rejects an invalid platform fee rate of %s',
     (feeRate) => {
       expect(() =>
@@ -125,7 +134,7 @@ describe('input validation', () => {
           ...baseInput,
           platforms: [{ id: 'bad', name: 'Bad platform', feeRate }]
         })
-      ).toThrow('平台费率必须在0（含）到1（不含）之间');
+      ).toThrow('平台费率必须在0（含）到99.99%（含）之间');
     }
   );
 

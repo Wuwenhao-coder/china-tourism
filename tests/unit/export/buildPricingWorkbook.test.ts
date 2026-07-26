@@ -35,7 +35,7 @@ describe('buildPricingWorkbook', () => {
 
     for (const name of ['三季成本明细', '人数档盈亏', '三季对比', '多平台多币种报价']) {
       expect(workbook.getWorksheet(name)!.autoFilter).toEqual(name === '三季成本明细'
-        ? 'A1:F1'
+        ? 'A1:H1'
         : name === '人数档盈亏'
           ? 'A1:E1'
           : name === '三季对比'
@@ -53,10 +53,11 @@ describe('buildPricingWorkbook', () => {
       [undefined, '产品编号', 'SH-DT-001'],
       [undefined, '版本', 'V1'],
       [undefined, '版本名称', '初始核价'],
+      [undefined, '车型', '22座中巴'],
       [undefined, '保存时间', expect.any(Date)]
     ]);
-    expect(sheet.getCell('B5').value).toEqual(new Date('2026-07-21T00:00:00.000Z'));
-    expect(sheet.getCell('B5').numFmt).toBe('yyyy-mm-dd hh:mm');
+    expect(sheet.getCell('B6').value).toEqual(new Date('2026-07-21T00:00:00.000Z'));
+    expect(sheet.getCell('B6').numFmt).toBe('yyyy-mm-dd hh:mm');
   });
 
   it('exports three-season cost snapshot values as numeric cells', async () => {
@@ -66,6 +67,8 @@ describe('buildPricingWorkbook', () => {
     expect(sheet.getRow(1).values).toEqual([
       undefined,
       '项目',
+      '分类',
+      '备注',
       '计费规则',
       '数量',
       '淡季',
@@ -76,14 +79,16 @@ describe('buildPricingWorkbook', () => {
     expect(sheet.getRow(2).values).toEqual([
       undefined,
       '固定成本',
+      '交通',
+      '含司机',
       'fixed',
       1,
       2800,
       3000,
       3400
     ]);
-    expect(sheet.getCell('D2').type).toBe(ExcelJS.ValueType.Number);
-    expect(sheet.getCell('F3').type).toBe(ExcelJS.ValueType.Number);
+    expect(sheet.getCell('F2').type).toBe(ExcelJS.ValueType.Number);
+    expect(sheet.getCell('H3').type).toBe(ExcelJS.ValueType.Number);
   });
 
   it('displays all tier monetary values as integers without rounding stored precision', async () => {

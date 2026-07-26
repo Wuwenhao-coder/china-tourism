@@ -1,6 +1,9 @@
 import Dexie, { type Table } from 'dexie';
 import type { ProductRecord, PricingVersionRecord } from '../domain/library/types';
 import type { SeasonalPrices } from '../domain/pricing/types';
+import { migratePricingInput } from '../domain/library/migrations';
+import { calculatePricing } from '../domain/pricing/calculator';
+import { CANONICAL_CNY, migrateLegacyPricingCurrencies, normalizeCurrencyCode } from '../domain/pricing/currency';
 
 export interface VehicleRecord {
   id: string;
@@ -13,6 +16,8 @@ export interface VehicleRecord {
 export interface CostTemplateRecord {
   id: string;
   name: string;
+  category?: string;
+  note?: string;
   defaultRule: 'fixed' | 'perTraveler';
   enabled: boolean;
 }
@@ -47,6 +52,8 @@ const defaultCostTemplateDefinitions: ReadonlyArray<readonly [string, CostTempla
 const defaultCostTemplates: CostTemplateRecord[] = defaultCostTemplateDefinitions.map(([name, defaultRule], index) => ({
   id: `cost-${index + 1}`,
   name,
+  category: name,
+  note: '',
   defaultRule,
   enabled: true
 }));
@@ -85,6 +92,46 @@ class PricingDatabase extends Dexie {
       currencies: 'code,enabled',
       products: 'id,&code,name,archivedAt,updatedAt',
       pricingVersions: 'id,&[productId+versionNumber],productId,createdAt'
+    });
+    this.version(3).stores({
+      vehicles: 'id,name,enabled',
+      costTemplates: 'id,name,enabled',
+      platforms: 'id,name,enabled',
+      currencies: 'code,enabled',
+      products: 'id,&code,name,archivedAt,updatedAt',
+      pricingVersions: 'id,&[productId+versionNumber],productId,createdAt'
+    }).upgrade(async (transaction) => {
+      await transaction.table<CostTemplateRecord, string>('costTemplates').toCollection().modify((record) => {
+        record.category ??= '';
+        record.note ??= '';
+      });
+
+      const currencyTable = transaction.table<CurrencyRecord, string>('currencies');
+      const legacyCurrencies = await currencyTable.toArray();
+      const normalizedCurrencies = new Map<string, CurrencyRecord>();
+      for (const record of legacyCurrencies) {
+        const code = normalizeCurrencyCode(record.code);
+        if (!code || normalizedCurrencies.has(code)) continue;
+        normalizedCurrencies.set(code, code === CANONICAL_CNY.code
+          ? { ...CANONICAL_CNY }
+          : { ...record, code });
+      }
+      normalizedCurrencies.set(CANONICAL_CNY.code, { ...CANONICAL_CNY });
+      await currencyTable.clear();
+      await currencyTable.bulkPut([...normalizedCurrencies.values()]);
+
+      await transaction.table<PricingVersionRecord, string>('pricingVersions').toCollection().modify((version) => {
+        const legacyCurrencies = migrateLegacyPricingCurrencies(version.inputs.currencies);
+        const inputs = migratePricingInput({ ...version.inputs, currencies: legacyCurrencies });
+        try {
+          const results = calculatePricing(inputs);
+          version.inputs = inputs;
+          version.results = results;
+        } catch {
+          // Preserve both sides of the original immutable snapshot if a now-invalid
+          // legacy fee cannot be recalculated under the stricter current boundary.
+        }
+      });
     });
     this.on('populate', (transaction) =>
       Promise.all([

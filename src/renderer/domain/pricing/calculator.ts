@@ -1,6 +1,7 @@
 import { resolveMaxSellable } from './capacity';
 import { calculateCost } from './costs';
 import type { CostItem, Season } from './types';
+import { isValidPlatformFeeRate } from './platformFee';
 
 export type PricingMode =
   | { kind: 'markup'; rate: number }
@@ -18,9 +19,18 @@ export interface CurrencyInput {
   cnyPerUnit: number;
 }
 
+export interface VehicleSnapshot {
+  id: string;
+  name: string;
+  capacity: number;
+  defaultMaxSellable: number;
+  prices: import('./types').SeasonalPrices;
+}
+
 export interface PricingInput {
   capacity: number;
   customMaxSellable?: number;
+  vehicleSnapshot?: VehicleSnapshot;
   season: Season;
   benchmarkPax: number;
   pricingMode: PricingMode;
@@ -84,12 +94,10 @@ export function calculatePricing(input: PricingInput): PricingResult {
   if (
     input.platforms.some(
       (platform) =>
-        !Number.isFinite(platform.feeRate) ||
-        platform.feeRate < 0 ||
-        platform.feeRate >= 1
+        !isValidPlatformFeeRate(platform.feeRate)
     )
   ) {
-    throw new Error('平台费率必须在0（含）到1（不含）之间');
+    throw new Error('平台费率必须在0（含）到99.99%（含）之间');
   }
 
   if (

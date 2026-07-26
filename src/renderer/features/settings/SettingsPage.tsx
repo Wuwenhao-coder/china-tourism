@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { masterDataRepository } from '../../db/masterDataRepository';
 import type { CostTemplateRecord, CurrencyRecord, PlatformRecord, VehicleRecord } from '../../db/database';
+import { MAX_PLATFORM_FEE_RATE, isValidPlatformFeeRate } from '../../domain/pricing/platformFee';
+import { CANONICAL_CNY, normalizeCurrencyCode } from '../../domain/pricing/currency';
 
 interface SettingsRepository {
   listVehicles(): PromiseLike<VehicleRecord[]>;
@@ -50,7 +52,8 @@ export function SettingsPage({ repository = masterDataRepository }: SettingsPage
         setVehicles((current) => mergeRows(current, vehicleRows, 'id'));
         setCosts((current) => mergeRows(current, costRows, 'id'));
         setPlatforms((current) => mergeRows(current, platformRows, 'id'));
-        setCurrencies((current) => mergeRows(current, currencyRows.map((row) => ({ ...row, clientKey: `saved:${row.code}`, persisted: true })), 'clientKey'));
+        const normalizedCurrencyRows = normalizeCurrencyRows(currencyRows);
+        setCurrencies((current) => mergeRows(current, normalizedCurrencyRows.map((row) => ({ ...row, clientKey: `saved:${row.code}`, persisted: true })), 'clientKey'));
       } catch {
         if (active) setNotice('基础资料暂时无法读取，请稍后重试。');
       }
@@ -133,21 +136,25 @@ function CostTemplateEditor({ rows, errors, onRows, onError, onSave, onDisable }
     if (!message) await runAction(key, '保存', onError, () => onSave(row));
   };
   const disable = async (row: CostTemplateRecord) => runAction(`cost:${row.id}`, '停用', onError, () => onDisable(row));
-  const add = () => onRows([...rows, { id: `cost-${Date.now()}`, name: '新成本项目', defaultRule: 'fixed', enabled: true }]);
-  return <><EditorHeader title="成本项目" hint="预设计费方式可在每次核价时继续调整。" onAdd={add} addLabel="新增成本项目" /><div className="table-scroll"><table><thead><tr><th>项目名称</th><th>默认计费方式</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><input aria-label={`${row.name}成本项目名称`} value={row.name} onChange={(event) => patch(row.id, { name: event.target.value })} /></td><td><select aria-label={`${row.name}默认计费方式`} value={row.defaultRule} onChange={(event) => patch(row.id, { defaultRule: event.target.value as CostTemplateRecord['defaultRule'] })}><option value="fixed">固定费用</option><option value="perTraveler">按游客人数</option></select></td><td><RowActions row={row} onSave={() => save(row)} onDisable={() => disable(row)} />{errors[`cost:${row.id}`] && <span className="row-error" role="alert">{errors[`cost:${row.id}`]}</span>}</td></tr>)}</tbody></table></div></>;
+  const add = () => onRows([...rows, { id: `cost-${Date.now()}`, name: '新成本项目', category: '', note: '', defaultRule: 'fixed', enabled: true }]);
+  return <><EditorHeader title="成本项目" hint="分类和备注会随核价版本保存，预设计费方式仍可在每次核价时调整。" onAdd={add} addLabel="新增成本项目" /><div className="table-scroll"><table><thead><tr><th>项目名称</th><th>分类</th><th>备注</th><th>默认计费方式</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><input aria-label={`${row.name}成本项目名称`} value={row.name} onChange={(event) => patch(row.id, { name: event.target.value })} /></td><td><input aria-label={`${row.name}分类`} value={row.category ?? ''} onChange={(event) => patch(row.id, { category: event.target.value })} /></td><td><input aria-label={`${row.name}备注`} value={row.note ?? ''} onChange={(event) => patch(row.id, { note: event.target.value })} /></td><td><select aria-label={`${row.name}默认计费方式`} value={row.defaultRule} onChange={(event) => patch(row.id, { defaultRule: event.target.value as CostTemplateRecord['defaultRule'] })}><option value="fixed">固定费用</option><option value="perTraveler">按游客人数</option></select></td><td><RowActions row={row} onSave={() => save(row)} onDisable={() => disable(row)} />{errors[`cost:${row.id}`] && <span className="row-error" role="alert">{errors[`cost:${row.id}`]}</span>}</td></tr>)}</tbody></table></div></>;
 }
 
 function PlatformEditor({ rows, errors, onRows, onError, onSave, onDisable }: EditorProps<PlatformRecord>) {
   const patch = (id: string, change: Partial<PlatformRecord>) => onRows(rows.map((row) => row.id === id ? { ...row, ...change } : row));
   const save = async (row: PlatformRecord) => {
     const key = `platform:${row.id}`;
-    const message = !row.name.trim() ? '请输入平台名称' : !Number.isFinite(row.feeRate) || row.feeRate < 0 ? '平台费率不能小于0' : row.feeRate >= 1 ? '平台费率必须小于100%' : undefined;
+    const message = !row.name.trim()
+      ? '请输入平台名称'
+      : !isValidPlatformFeeRate(row.feeRate)
+        ? '平台费率不能超过99.99%'
+        : undefined;
     onError(key, message);
     if (!message) await runAction(key, '保存', onError, () => onSave(row));
   };
   const disable = async (row: PlatformRecord) => runAction(`platform:${row.id}`, '停用', onError, () => onDisable(row));
   const add = () => onRows([...rows, { id: `platform-${Date.now()}`, name: '新平台', feeRate: 0, enabled: true }]);
-  return <><EditorHeader title="平台费率" hint="输入百分比，例如18表示平台费率18%。" onAdd={add} addLabel="新增平台" /><div className="table-scroll"><table><thead><tr><th>平台名称</th><th>平台费率（%）</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><input aria-label={`${row.name}平台名称`} value={row.name} onChange={(event) => patch(row.id, { name: event.target.value })} /></td><td><input aria-label={`${row.name}平台费率（%）`} type="number" min="0" max="99.99" value={formatPercent(row.feeRate)} onChange={(event) => patch(row.id, { feeRate: Number(event.target.value) / 100 })} /></td><td><RowActions row={row} onSave={() => save(row)} onDisable={() => disable(row)} />{errors[`platform:${row.id}`] && <span className="row-error" role="alert">{errors[`platform:${row.id}`]}</span>}</td></tr>)}</tbody></table></div></>;
+  return <><EditorHeader title="平台费率" hint="输入百分比，例如18表示平台费率18%。" onAdd={add} addLabel="新增平台" /><div className="table-scroll"><table><thead><tr><th>平台名称</th><th>平台费率（%）</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><input aria-label={`${row.name}平台名称`} value={row.name} onChange={(event) => patch(row.id, { name: event.target.value })} /></td><td><input aria-label={`${row.name}平台费率（%）`} type="number" min="0" max={String(MAX_PLATFORM_FEE_RATE * 100)} value={formatPercent(row.feeRate)} onChange={(event) => patch(row.id, { feeRate: percentToRate(event.target.value) })} /></td><td><RowActions row={row} onSave={() => save(row)} onDisable={() => disable(row)} />{errors[`platform:${row.id}`] && <span className="row-error" role="alert">{errors[`platform:${row.id}`]}</span>}</td></tr>)}</tbody></table></div></>;
 }
 
 interface CurrencyEditorProps extends Omit<EditorProps<CurrencyRow>, 'onSave'> { onSave(row: CurrencyRecord): Promise<void> }
@@ -167,7 +174,10 @@ function CurrencyEditor({ rows, errors, onRows, onError, onSave, onDisable }: Cu
   };
   const disable = async (row: CurrencyRow) => runAction(`currency:${row.clientKey}`, '停用', onError, () => onDisable(row));
   const add = () => onRows([...rows, { clientKey: `new:${Date.now()}`, persisted: false, code: '', name: '新币种', symbol: '¤', cnyPerUnit: 1, enabled: true }]);
-  return <><EditorHeader title="币种汇率" hint="汇率含义：1单位外币可兑换多少人民币。" onAdd={add} addLabel="新增币种" /><div className="table-scroll"><table><thead><tr><th>代码</th><th>币种名称</th><th>符号</th><th>人民币/单位</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.clientKey}><td><input aria-label={`${row.name}代码`} value={row.code} readOnly={row.persisted} onChange={(event) => patch(row.clientKey, { code: normalizeCurrencyCode(event.target.value) })} /></td><td><input aria-label={`${row.code || '新币种'}币种名称`} value={row.name} onChange={(event) => patch(row.clientKey, { name: event.target.value })} /></td><td><input aria-label={`${row.name}符号`} value={row.symbol} onChange={(event) => patch(row.clientKey, { symbol: event.target.value })} /></td><td><input aria-label={`${row.name}人民币汇率`} type="number" min="0.000001" step="any" value={row.cnyPerUnit} onChange={(event) => patch(row.clientKey, { cnyPerUnit: Number(event.target.value) })} /></td><td><RowActions row={row} onSave={() => save(row)} onDisable={() => disable(row)} />{errors[`currency:${row.clientKey}`] && <span className="row-error" role="alert">{errors[`currency:${row.clientKey}`]}</span>}</td></tr>)}</tbody></table></div></>;
+  return <><EditorHeader title="币种汇率" hint="汇率含义：1单位外币可兑换多少人民币。人民币是不可修改、不可停用的唯一基准币种。" onAdd={add} addLabel="新增币种" /><div className="table-scroll"><table><thead><tr><th>代码</th><th>币种名称</th><th>符号</th><th>人民币/单位</th><th>操作</th></tr></thead><tbody>{rows.map((row) => {
+    const isCny = normalizeCurrencyCode(row.code) === CANONICAL_CNY.code;
+    return <tr key={row.clientKey}><td><input aria-label={`${row.name}代码`} value={row.code} readOnly={row.persisted || isCny} onChange={(event) => patch(row.clientKey, { code: normalizeCurrencyCode(event.target.value) })} /></td><td><input aria-label={`${row.code || '新币种'}币种名称`} value={row.name} readOnly={isCny} onChange={(event) => patch(row.clientKey, { name: event.target.value })} /></td><td><input aria-label={`${row.name}符号`} value={row.symbol} readOnly={isCny} onChange={(event) => patch(row.clientKey, { symbol: event.target.value })} /></td><td><input aria-label={`${row.name}人民币汇率`} type="number" min="0.000001" step="any" value={row.cnyPerUnit} readOnly={isCny} onChange={(event) => patch(row.clientKey, { cnyPerUnit: Number(event.target.value) })} /></td><td>{isCny ? <span className="disabled-badge">基准币种</span> : <RowActions row={row} onSave={() => save(row)} onDisable={() => disable(row)} />}{errors[`currency:${row.clientKey}`] && <span className="row-error" role="alert">{errors[`currency:${row.clientKey}`]}</span>}</td></tr>;
+  })}</tbody></table></div></>;
 }
 
 function EditorHeader({ title, hint, onAdd, addLabel }: { title: string; hint: string; onAdd(): void; addLabel: string }) {
@@ -191,10 +201,21 @@ function formatPercent(rate: number): number {
   return Number.isFinite(rate) ? Number((rate * 100).toFixed(6)) : 0;
 }
 
-function normalizeCurrencyCode(code: string): string {
-  return code.trim().toUpperCase();
+function percentToRate(value: string): number {
+  return Number((Number(value) / 100).toFixed(6));
 }
 
 function mergeRows<T, K extends keyof T>(current: T[], loaded: T[], key: K): T[] {
   return [...current, ...loaded.filter((row) => !current.some((existing) => existing[key] === row[key]))];
+}
+
+function normalizeCurrencyRows(rows: CurrencyRecord[]): CurrencyRecord[] {
+  const byCode = new Map<string, CurrencyRecord>();
+  for (const row of rows) {
+    const code = normalizeCurrencyCode(row.code);
+    if (!code || byCode.has(code)) continue;
+    byCode.set(code, code === CANONICAL_CNY.code ? { ...CANONICAL_CNY } : { ...row, code });
+  }
+  byCode.set(CANONICAL_CNY.code, { ...CANONICAL_CNY });
+  return [...byCode.values()];
 }

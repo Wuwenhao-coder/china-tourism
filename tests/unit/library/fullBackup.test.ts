@@ -11,10 +11,17 @@ import {
 const input: PricingInput = {
   capacity: 12,
   customMaxSellable: 10,
+  vehicleSnapshot: {
+    id: 'van-12',
+    name: '12座商务车',
+    capacity: 12,
+    defaultMaxSellable: 10,
+    prices: { low: 1600, peak: 1800, superPeak: 2200 }
+  },
   season: 'peak',
   benchmarkPax: 8,
   pricingMode: { kind: 'markup', rate: 0.2 },
-  costs: [{ id: 'coach', name: '车辆费', billingRule: 'fixed', quantity: 1, prices: { low: 1600, peak: 1800, superPeak: 2200 } }],
+  costs: [{ id: 'coach', name: '车辆费', category: '交通', note: '含司机', billingRule: 'fixed', quantity: 1, prices: { low: 1600, peak: 1800, superPeak: 2200 } }],
   platforms: [{ id: 'ota', name: 'OTA', feeRate: 0.12 }],
   currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }]
 };
@@ -71,6 +78,33 @@ describe('全量备份与非破坏恢复', () => {
     expect(inspected.tables.pricingVersions).toEqual([version]);
   });
 
+  it('migrates legacy backup cost metadata, vehicle snapshots, and lowercase currency codes', async () => {
+    await seedBackupRows();
+    const raw = JSON.parse(await createFullBackup('0.1.0')) as {
+      tables: {
+        costTemplates: Array<Record<string, unknown>>;
+        currencies: Array<{ code: string }>;
+        pricingVersions: Array<{ inputs: PricingInput & { vehicleSnapshot?: unknown; costs: Array<Record<string, unknown>> }; results: ReturnType<typeof calculatePricing> }>;
+      };
+    };
+    delete raw.tables.costTemplates[0]!.category;
+    delete raw.tables.costTemplates[0]!.note;
+    delete raw.tables.pricingVersions[0]!.inputs.vehicleSnapshot;
+    delete raw.tables.pricingVersions[0]!.inputs.costs[0]!.category;
+    delete raw.tables.pricingVersions[0]!.inputs.costs[0]!.note;
+    raw.tables.currencies.find(({ code }) => code === 'CNY')!.code = 'cny';
+    raw.tables.pricingVersions[0]!.inputs.currencies[0]!.code = 'cny';
+    raw.tables.pricingVersions[0]!.results = calculatePricing(raw.tables.pricingVersions[0]!.inputs);
+
+    const migrated = inspectFullBackup(JSON.stringify(raw));
+    expect(migrated.tables.costTemplates[0]).toMatchObject({ category: '', note: '' });
+    expect(migrated.tables.currencies.filter(({ code }) => code === 'CNY')).toHaveLength(1);
+    expect(migrated.tables.pricingVersions[0]!.inputs.vehicleSnapshot).toMatchObject({
+      id: 'legacy-manual',
+      capacity: 12
+    });
+  });
+
   it('在写库前拒绝损坏 JSON、不支持版本、额外字段和被篡改的版本快照', async () => {
     await seedBackupRows();
     const valid = JSON.parse(await createFullBackup('0.1.0')) as Record<string, unknown>;
@@ -94,6 +128,27 @@ describe('全量备份与非破坏恢复', () => {
     expect(text.length).toBeLessThan(5 * 1024 * 1024);
     expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(5 * 1024 * 1024);
     expect(() => inspectFullBackup(text)).toThrow('文件过大或内容异常');
+  });
+
+  it('round-trips a valid full backup larger than the 5 MiB plan limit', async () => {
+    const now = '2026-07-20T00:00:00.000Z';
+    const products = Array.from({ length: 3_000 }, (_, index) => ({
+      id: `large-product-${index}`,
+      code: `LARGE-${index}`,
+      name: `${String(index).padStart(4, '0')}-${'行'.repeat(1_850)}`,
+      tags: [],
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now
+    }));
+    await db.products.bulkAdd(products);
+
+    const text = await createFullBackup('0.1.0');
+    expect(new TextEncoder().encode(text).byteLength).toBeGreaterThan(5 * 1024 * 1024);
+
+    const inspected = inspectFullBackup(text);
+    expect(inspected.tables.products).toHaveLength(3_000);
+    expect(inspected.tables.products.find(({ id }) => id === 'large-product-2999')).toEqual(products[2_999]);
   });
 
   it('冲突时保留本机六张表记录，为差异配置和产品版本创建确定性副本', async () => {

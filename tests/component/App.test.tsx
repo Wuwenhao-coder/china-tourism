@@ -234,7 +234,7 @@ it('opens a complete historical draft and saves edits as a new immutable version
   const versions = await versionRepository.list(product.id);
   expect(versions).toHaveLength(2);
   expect(versions[1]?.inputs).toMatchObject({ capacity: 20, customMaxSellable: 18, season: 'low', benchmarkPax: 8, pricingMode: { kind: 'markup', rate: 0.15 }, platforms: original.platforms, currencies: original.currencies });
-  expect(versions[1]?.inputs.costs).toEqual(original.costs);
+  expect(versions[1]?.inputs.costs).toEqual(original.costs.map((cost) => ({ ...cost, category: '', note: '' })));
 });
 
 it('只让最后一次选择的历史版本写入草稿、产品和提示', async () => {
@@ -305,6 +305,53 @@ it('丢弃旧产品的保存准备响应，并把对话框版本号和提交目�
   expect(saveSnapshot.mock.calls[0]?.[0]).toBe(productB.id);
   expect(saveSnapshot.mock.calls[0]?.[1]).toBe('B2 主动保存');
   expect(screen.queryByText('保存为 V10')).not.toBeInTheDocument();
+});
+
+it('blocks saving and hides stale results across every visible invalid field family', async () => {
+  await db.delete();
+  await db.open();
+  const product = await productRepository.create({ code: 'VALIDATION', name: '可见字段校验', tags: [] });
+  const list = vi.fn(async () => []);
+  const saveSnapshot = vi.fn();
+  render(<App versionStore={{ ...versionRepository, list, saveSnapshot }} />);
+  fireEvent.click(screen.getByRole('button', { name: '产品库' }));
+  fireEvent.click(within((await screen.findByText(product.name)).closest('article')!).getByRole('button', { name: '继续核价' }));
+
+  const save = screen.getByRole('button', { name: '保存当前草稿' });
+  const assertBlocked = () => {
+    expect(save).toBeDisabled();
+    expect(screen.getByText('计算有误，逐档结果暂不可用')).toBeVisible();
+    fireEvent.click(save);
+    expect(list).not.toHaveBeenCalled();
+    expect(saveSnapshot).not.toHaveBeenCalled();
+  };
+
+  const capacity = screen.getByLabelText('车型核载人数');
+  fireEvent.change(capacity, { target: { value: '' } });
+  assertBlocked();
+  fireEvent.change(capacity, { target: { value: '22' } });
+
+  const maxSellable = screen.getByLabelText('最大可售人数');
+  fireEvent.change(maxSellable, { target: { value: '21' } });
+  assertBlocked();
+  fireEvent.change(maxSellable, { target: { value: '20' } });
+
+  fireEvent.click(screen.getByRole('radio', { name: '固定平台前净价' }));
+  const fixedQuote = screen.getByLabelText('平台前净价（元/人）');
+  fireEvent.change(fixedQuote, { target: { value: '0' } });
+  assertBlocked();
+  fireEvent.change(fixedQuote, { target: { value: '600' } });
+
+  const quantity = await screen.findByLabelText('车辆费数量');
+  fireEvent.change(quantity, { target: { value: '' } });
+  assertBlocked();
+  fireEvent.change(quantity, { target: { value: '1' } });
+
+  const price = screen.getByLabelText('车辆费旺季单价');
+  fireEvent.change(price, { target: { value: '-1' } });
+  assertBlocked();
+  fireEvent.change(price, { target: { value: '0' } });
+  await waitFor(() => expect(save).toBeEnabled());
 });
 
 function createRaceDraft(capacity: number): PricingInput {

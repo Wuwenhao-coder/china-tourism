@@ -10,7 +10,7 @@ export interface SaveFileRequest {
 }
 
 export interface OpenTextFileRequest {
-  filters: FileFilter[];
+  kind: 'plan' | 'backup';
 }
 
 export interface FileResult {
@@ -22,7 +22,9 @@ export interface OpenTextFileResult extends FileResult {
   text?: string;
 }
 
-export const MAX_OPEN_TEXT_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_PLAN_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_BACKUP_FILE_BYTES = 50 * 1024 * 1024;
+export const MAX_OPEN_TEXT_FILE_BYTES = MAX_PLAN_FILE_BYTES;
 
 export interface AppApi {
   getAppVersion(): Promise<string>;

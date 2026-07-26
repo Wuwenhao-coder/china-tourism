@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { platformFeeRateSchema } from './platformFee';
 
 export const seasonSchema = z.enum(['low', 'peak', 'superPeak']);
 
@@ -13,8 +14,8 @@ export const seasonalPricesSchema = z.object({
 });
 
 export const costItemSchema = z.object({
-  id: z.string(),
-  name: z.string(),
+  id: z.string().min(1),
+  name: z.string().trim().min(1),
   billingRule: billingRuleSchema,
   quantity: z.number().finite().int().positive(),
   prices: seasonalPricesSchema
@@ -26,7 +27,7 @@ export const pricingBoundsSchema = z.object({
   benchmarkPax: z.number().int('基准人数必须是整数').min(1, '基准人数必须大于0'),
   markupRate: z.number().min(0, '成本加价率不得为负数').optional(),
   fixedQuote: z.number().positive('固定人均报价必须大于0').optional(),
-  platformFeeRate: z.number().min(0, '平台费率不得为负数').max(0.9999, '平台费率不得达到或超过100%'),
+  platformFeeRate: platformFeeRateSchema,
   exchangeRate: z.number().positive('核价汇率必须大于0')
 }).superRefine((values, context) => {
   if (values.customMaxSellable > values.capacity - 2) {

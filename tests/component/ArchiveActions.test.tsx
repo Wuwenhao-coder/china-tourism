@@ -6,7 +6,7 @@ import { db } from '../../src/renderer/db/database';
 import { productRepository } from '../../src/renderer/db/productRepository';
 import { ProductLibraryPage } from '../../src/renderer/features/products/ProductLibraryPage';
 import { APP_VERSION } from '../../src/renderer/appVersion';
-import { PLAN_PACKAGE_V1_LIMITS } from '../../src/renderer/domain/library/schemas';
+import { MAX_BACKUP_FILE_BYTES } from '../../src/shared/contracts';
 
 beforeEach(async () => {
   await db.delete();
@@ -73,10 +73,7 @@ it('uses the native bridge to save and safely merge a selected full backup', asy
   expect(await screen.findByRole('status')).toHaveTextContent('全量备份已保存');
 
   fireEvent.click(screen.getByRole('button', { name: '选择全量备份文件' }));
-  await waitFor(() => expect(openTextFile).toHaveBeenCalledWith({ filters: [
-    { name: '旅游核价全量备份', extensions: ['tourbackup'] },
-    { name: '兼容旧版 JSON 备份', extensions: ['json'] }
-  ] }));
+  await waitFor(() => expect(openTextFile).toHaveBeenCalledWith({ kind: 'backup' }));
   await waitFor(() => expect(restore).toHaveBeenCalledWith('{"backup":true}', 'merge'));
 });
 
@@ -130,7 +127,7 @@ it('超过共享字节上限的备份在 FileReader 前拒绝', async () => {
   const readAsText = vi.spyOn(FileReader.prototype, 'readAsText');
   const restoreBackup = vi.fn();
   const oversized = new File([], 'oversized.json', { type: 'application/json' });
-  Object.defineProperty(oversized, 'size', { value: PLAN_PACKAGE_V1_LIMITS.maxFileBytes + 1 });
+  Object.defineProperty(oversized, 'size', { value: MAX_BACKUP_FILE_BYTES + 1 });
   render(<ProductLibraryPage backupActions={{ create: vi.fn(), restore: restoreBackup, download: vi.fn() }} />);
 
   fireEvent.change(screen.getByLabelText('选择全量备份文件'), { target: { files: [oversized] } });

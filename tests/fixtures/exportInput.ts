@@ -9,6 +9,13 @@ import type { Season } from '../../src/renderer/domain/pricing/types';
 const input: PricingInput = {
   capacity: 22,
   customMaxSellable: 20,
+  vehicleSnapshot: {
+    id: 'coach-22',
+    name: '22座中巴',
+    capacity: 22,
+    defaultMaxSellable: 20,
+    prices: { low: 2800, peak: 3000, superPeak: 3400 }
+  },
   season: 'peak',
   benchmarkPax: 10,
   pricingMode: { kind: 'markup', rate: 0.2 },
@@ -16,6 +23,8 @@ const input: PricingInput = {
     {
       id: 'fixed',
       name: '固定成本',
+      category: '交通',
+      note: '含司机',
       billingRule: 'fixed',
       quantity: 1,
       prices: { low: 2800, peak: 3000, superPeak: 3400 }
@@ -23,6 +32,8 @@ const input: PricingInput = {
     {
       id: 'variable',
       name: '人均成本',
+      category: '门票',
+      note: '按实结算',
       billingRule: 'perTraveler',
       quantity: 1,
       prices: { low: 235, peak: 255, superPeak: 285 }

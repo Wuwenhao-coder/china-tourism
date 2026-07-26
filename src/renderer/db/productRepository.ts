@@ -1,5 +1,5 @@
 import { db } from './database';
-import type { ProductRecord } from '../domain/library/types';
+import type { ProductListRecord, ProductRecord } from '../domain/library/types';
 import { PLAN_PACKAGE_V1_LIMITS, productRecordSchema } from '../domain/library/schemas';
 
 export const productRepository = {
@@ -24,10 +24,39 @@ export const productRepository = {
     await db.products.add(parsed.data);
     return parsed.data;
   },
-  list: (archived: boolean) =>
-    db.products.filter((product) => (archived ? product.archivedAt !== null : product.archivedAt === null)).sortBy('updatedAt'),
+  async list(archived: boolean): Promise<ProductListRecord[]> {
+    const products = await db.products
+      .filter((product) => (archived ? product.archivedAt !== null : product.archivedAt === null))
+      .sortBy('updatedAt');
+    return Promise.all(products.map(async (product) => {
+      const versions = await db.pricingVersions
+        .where('productId')
+        .equals(product.id)
+        .sortBy('versionNumber');
+      const latest = versions.at(-1);
+      return {
+        ...product,
+        latestVersion: latest
+          ? {
+              versionNumber: latest.versionNumber,
+              name: latest.name,
+              vehicleName: latest.inputs.vehicleSnapshot?.name ?? '手动输入',
+              createdAt: latest.createdAt
+            }
+          : null
+      };
+    }));
+  },
   archive: archiveProduct,
-  restore: restoreProduct
+  restore: restoreProduct,
+  async deletePermanent(id: string): Promise<void> {
+    await db.transaction('rw', db.products, db.pricingVersions, async () => {
+      const product = await db.products.get(id);
+      if (!product) throw new Error('产品不存在');
+      await db.pricingVersions.where('productId').equals(id).delete();
+      await db.products.delete(id);
+    });
+  }
 };
 
 export async function archiveProduct(id: string) {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { platformFeeRateSchema } from '../pricing/platformFee';
 
 export const PLAN_PACKAGE_V1_LIMITS = Object.freeze({
   maxFileBytes: 5 * 1024 * 1024,
@@ -48,8 +49,18 @@ const seasonalPricesSchema = z.object({
 const costItemSchema = z.object({
   id: requiredLimitedStringSchema,
   name: requiredLimitedStringSchema,
+  category: limitedStringSchema.optional(),
+  note: limitedStringSchema.optional(),
   billingRule: z.enum(['fixed', 'perTraveler']),
   quantity: positiveIntegerSchema,
+  prices: seasonalPricesSchema
+}).strict();
+
+const vehicleSnapshotSchema = z.object({
+  id: requiredLimitedStringSchema,
+  name: requiredLimitedStringSchema,
+  capacity: z.number().int().min(3),
+  defaultMaxSellable: positiveIntegerSchema,
   prices: seasonalPricesSchema
 }).strict();
 
@@ -61,7 +72,7 @@ const pricingModeSchema = z.discriminatedUnion('kind', [
 const platformInputSchema = z.object({
   id: requiredLimitedStringSchema,
   name: requiredLimitedStringSchema,
-  feeRate: finiteNumberSchema.min(0).lt(1)
+  feeRate: platformFeeRateSchema
 }).strict();
 
 const currencyInputSchema = z.object({
@@ -73,6 +84,7 @@ const currencyInputSchema = z.object({
 export const pricingInputSchema = z.object({
   capacity: z.number().int().min(3),
   customMaxSellable: positiveIntegerSchema.optional(),
+  vehicleSnapshot: vehicleSnapshotSchema.optional(),
   season: z.enum(['low', 'peak', 'superPeak']),
   benchmarkPax: positiveIntegerSchema,
   pricingMode: pricingModeSchema,
@@ -97,7 +109,7 @@ const tierResultSchema = z.object({
 const platformResultSchema = z.object({
   id: requiredLimitedStringSchema,
   name: requiredLimitedStringSchema,
-  feeRate: finiteNumberSchema.min(0).lt(1),
+  feeRate: platformFeeRateSchema,
   cnyPrice: finiteNumberSchema,
   currencyPrices: z.record(requiredLimitedStringSchema, finiteNumberSchema).refine(
     (prices) => Object.keys(prices).length <= PLAN_PACKAGE_V1_LIMITS.maxCurrencyPricesPerPlatform,

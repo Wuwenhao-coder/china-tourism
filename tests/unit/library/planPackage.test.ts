@@ -18,10 +18,17 @@ function pricingInput(): PricingInput {
   return {
     capacity: 12,
     customMaxSellable: 10,
+    vehicleSnapshot: {
+      id: 'van-12',
+      name: '12座商务车',
+      capacity: 12,
+      defaultMaxSellable: 10,
+      prices: { low: 1600, peak: 1800, superPeak: 2200 }
+    },
     season: 'peak',
     benchmarkPax: 8,
     pricingMode: { kind: 'markup', rate: 0.2 },
-    costs: [{ id: 'coach', name: '车辆费', billingRule: 'fixed', quantity: 1, prices: { low: 1600, peak: 1800, superPeak: 2200 } }],
+    costs: [{ id: 'coach', name: '车辆费', category: '交通', note: '含司机', billingRule: 'fixed', quantity: 1, prices: { low: 1600, peak: 1800, superPeak: 2200 } }],
     platforms: [{ id: 'ota', name: 'OTA', feeRate: 0.12 }],
     currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }, { code: 'USD', symbol: '$', cnyPerUnit: 7.2 }]
   };
@@ -101,6 +108,40 @@ afterEach(async () => {
 });
 
 describe('versioned product plan packages', () => {
+  it('migrates a legitimate v1 package missing vehicle and cost metadata while normalizing currencies', () => {
+    const source = planPackage();
+    const legacyInputs = source.versions[0]!.inputs as PricingInput & {
+      vehicleSnapshot?: unknown;
+      costs: Array<Record<string, unknown>>;
+    };
+    delete legacyInputs.vehicleSnapshot;
+    delete legacyInputs.costs[0]!.category;
+    delete legacyInputs.costs[0]!.note;
+    legacyInputs.currencies[0]!.code = 'cny';
+    source.versions[0]!.results = calculatePricing(source.versions[0]!.inputs);
+
+    const migrated = decodePlanPackage(unsafeEncode(source));
+    expect(migrated.versions[0]!.inputs.vehicleSnapshot).toMatchObject({
+      id: 'legacy-manual',
+      capacity: 12,
+      defaultMaxSellable: 10
+    });
+    expect(migrated.versions[0]!.inputs.costs[0]).toMatchObject({ category: '', note: '' });
+    expect(migrated.versions[0]!.inputs.currencies.filter(({ code }) => code === 'CNY')).toHaveLength(1);
+    expect(migrated.versions[0]!.results).toEqual(calculatePricing(migrated.versions[0]!.inputs));
+  });
+
+  it('rejects case-insensitive currency duplicates and a non-canonical reserved CNY', () => {
+    const duplicate = planPackage();
+    duplicate.versions[0]!.inputs.currencies.push({ code: 'usd', symbol: '$', cnyPerUnit: 7.2 });
+    duplicate.versions[0]!.results = calculatePricing(duplicate.versions[0]!.inputs);
+    expect(() => decodePlanPackage(unsafeEncode(duplicate))).toThrow('方案文件业务数据不一致');
+
+    const invalidCny = planPackage();
+    invalidCny.versions[0]!.inputs.currencies[0]!.cnyPerUnit = 2;
+    invalidCny.versions[0]!.results = calculatePricing(invalidCny.versions[0]!.inputs);
+    expect(() => decodePlanPackage(unsafeEncode(invalidCny))).toThrow('方案文件业务数据不一致');
+  });
   it('exports centralized version 1 safety limits for file, text, strings and nested collections', () => {
     expect(librarySchemas).toHaveProperty('PLAN_PACKAGE_V1_LIMITS');
     const limits = (librarySchemas as Record<string, unknown>).PLAN_PACKAGE_V1_LIMITS as Record<string, number>;

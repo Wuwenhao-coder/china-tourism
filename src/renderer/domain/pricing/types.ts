@@ -7,6 +7,8 @@ export type SeasonalPrices = Record<Season, number>;
 export interface CostItem {
   id: string;
   name: string;
+  category?: string;
+  note?: string;
   billingRule: BillingRule;
   quantity: number;
   prices: SeasonalPrices;

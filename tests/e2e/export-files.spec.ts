@@ -25,7 +25,7 @@ test('uses native saves for a dedicated plan file and a readable six-sheet workb
 
   try {
     app = await electron.launch({
-      args: ['dist-electron/main.js', `--user-data-dir=${userDataDirectory}`]
+      args: ['dist-electron/main.js', '--no-sandbox', `--user-data-dir=${userDataDirectory}`]
     });
     const page = await app.firstWindow();
 

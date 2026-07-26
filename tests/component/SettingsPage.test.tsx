@@ -9,7 +9,7 @@ function createRepository() {
     listVehicles: vi.fn(async () => [{ id: 'bus-22', name: '22座中巴', capacity: 22, prices: { low: 1600, peak: 1800, superPeak: 2200 }, enabled: true }]),
     saveVehicle: vi.fn(async (_record: VehicleRecord) => 'bus-22'),
     disableVehicle: vi.fn(async (_id: string) => 1),
-    listCostTemplates: vi.fn(async () => [{ id: 'guide', name: '导游费', defaultRule: 'fixed' as const, enabled: true }]),
+    listCostTemplates: vi.fn(async () => [{ id: 'guide', name: '导游费', category: '人工', note: '中文服务', defaultRule: 'fixed' as const, enabled: true }]),
     saveCostTemplate: vi.fn(async (_record: CostTemplateRecord) => 'guide'),
     disableCostTemplate: vi.fn(async (_id: string) => 1),
     listPlatforms: vi.fn(async () => [{ id: 'klook', name: 'Klook', feeRate: 0.18, enabled: true }]),
@@ -44,11 +44,29 @@ it('saves an edited platform fee and shows invalid percentages inline', async ()
   const feeInput = within(row).getByLabelText('Klook平台费率（%）');
   fireEvent.change(feeInput, { target: { value: '100' } });
   fireEvent.click(within(row).getByRole('button', { name: '保存' }));
-  expect(await within(row).findByText('平台费率必须小于100%')).toBeVisible();
+  expect(await within(row).findByText('平台费率不能超过99.99%')).toBeVisible();
   expect(repository.savePlatform).not.toHaveBeenCalled();
   fireEvent.change(feeInput, { target: { value: '15' } });
   fireEvent.click(within(row).getByRole('button', { name: '保存' }));
   await waitFor(() => expect(repository.savePlatform).toHaveBeenCalledWith(expect.objectContaining({ id: 'klook', feeRate: 0.15 })));
+});
+
+it('accepts 99.99% and rejects values even slightly above the shared fee boundary', async () => {
+  const repository = createRepository();
+  render(<SettingsPage repository={repository} />);
+  fireEvent.click(screen.getByRole('button', { name: '平台费率' }));
+  const row = (await screen.findByDisplayValue('Klook')).closest('tr')!;
+  const feeInput = within(row).getByLabelText('Klook平台费率（%）');
+
+  fireEvent.change(feeInput, { target: { value: '99.99' } });
+  fireEvent.click(within(row).getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(repository.savePlatform).toHaveBeenCalledWith(expect.objectContaining({ feeRate: 0.9999 })));
+
+  repository.savePlatform.mockClear();
+  fireEvent.change(feeInput, { target: { value: '99.991' } });
+  fireEvent.click(within(row).getByRole('button', { name: '保存' }));
+  expect(await within(row).findByRole('alert')).toHaveTextContent('平台费率不能超过99.99%');
+  expect(repository.savePlatform).not.toHaveBeenCalled();
 });
 
 it('can disable a master-data row without deleting it from the page', async () => {
@@ -69,13 +87,37 @@ it('adds, saves, and disables a cost template through visible controls', async (
   const name = screen.getByDisplayValue('新成本项目');
   const row = name.closest('tr')!;
   fireEvent.change(name, { target: { value: '领队服务费' } });
+  fireEvent.change(within(row).getByLabelText('领队服务费分类'), { target: { value: '人工' } });
+  fireEvent.change(within(row).getByLabelText('领队服务费备注'), { target: { value: '按团确认' } });
   fireEvent.change(within(row).getByLabelText('领队服务费默认计费方式'), { target: { value: 'perTraveler' } });
   fireEvent.click(within(row).getByRole('button', { name: '保存' }));
-  await waitFor(() => expect(repository.saveCostTemplate).toHaveBeenCalledWith(expect.objectContaining({ name: '领队服务费', defaultRule: 'perTraveler' })));
+  await waitFor(() => expect(repository.saveCostTemplate).toHaveBeenCalledWith(expect.objectContaining({
+    name: '领队服务费',
+    category: '人工',
+    note: '按团确认',
+    defaultRule: 'perTraveler'
+  })));
   const saved = repository.saveCostTemplate.mock.calls.at(-1)![0];
   fireEvent.click(within(row).getByRole('button', { name: '停用' }));
   await waitFor(() => expect(repository.disableCostTemplate).toHaveBeenCalledWith(saved.id));
   expect(within(row).getByText('已停用')).toBeVisible();
+});
+
+it('renders canonical CNY as immutable and enabled at rate 1', async () => {
+  const repository = createRepository();
+  repository.listCurrencies.mockResolvedValue([
+    { code: 'CNY', name: '人民币', symbol: '¥', cnyPerUnit: 1, enabled: true },
+    { code: 'USD', name: '美元', symbol: '$', cnyPerUnit: 7.3, enabled: true }
+  ]);
+  render(<SettingsPage repository={repository} />);
+  fireEvent.click(screen.getByRole('button', { name: '币种汇率' }));
+  const cnyRow = (await screen.findByDisplayValue('人民币')).closest('tr')!;
+
+  expect(within(cnyRow).getByLabelText('人民币代码')).toHaveAttribute('readonly');
+  expect(within(cnyRow).getByLabelText('人民币人民币汇率')).toHaveValue(1);
+  expect(within(cnyRow).getByLabelText('人民币人民币汇率')).toHaveAttribute('readonly');
+  expect(within(cnyRow).getByText('基准币种')).toBeVisible();
+  expect(within(cnyRow).queryByRole('button', { name: '停用' })).not.toBeInTheDocument();
 });
 
 it('adds, saves, and disables a platform', async () => {
