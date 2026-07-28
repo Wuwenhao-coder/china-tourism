@@ -25,6 +25,97 @@ function createRepository() {
   };
 }
 
+type Repository = ReturnType<typeof createRepository>;
+
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+const editorCases = [
+  {
+    name: 'vehicle',
+    tab: '车型',
+    value: '22座中巴',
+    addLabel: '新增车型',
+    newValue: '新车型',
+    id: 'bus-22',
+    setMock: 'setVehicleEnabled',
+    deleteMock: 'deleteVehicle',
+    prepareDisabled(repository: Repository) {
+      repository.listVehicles.mockResolvedValue([{
+        id: 'bus-22',
+        name: '22座中巴',
+        capacity: 22,
+        prices: { low: 1600, peak: 1800, superPeak: 2200 },
+        enabled: false
+      }]);
+    }
+  },
+  {
+    name: 'cost template',
+    tab: '成本项目',
+    value: '导游费',
+    addLabel: '新增成本项目',
+    newValue: '新成本项目',
+    id: 'guide',
+    setMock: 'setCostTemplateEnabled',
+    deleteMock: 'deleteCostTemplate',
+    prepareDisabled(repository: Repository) {
+      repository.listCostTemplates.mockResolvedValue([{
+        id: 'guide',
+        name: '导游费',
+        category: '人工',
+        note: '中文服务',
+        defaultRule: 'fixed',
+        enabled: false
+      }]);
+    }
+  },
+  {
+    name: 'platform',
+    tab: '平台费率',
+    value: 'Klook',
+    addLabel: '新增平台',
+    newValue: '新平台',
+    id: 'klook',
+    setMock: 'setPlatformEnabled',
+    deleteMock: 'deletePlatform',
+    prepareDisabled(repository: Repository) {
+      repository.listPlatforms.mockResolvedValue([{
+        id: 'klook',
+        name: 'Klook',
+        feeRate: 0.18,
+        enabled: false
+      }]);
+    }
+  },
+  {
+    name: 'non-CNY currency',
+    tab: '币种汇率',
+    value: '美元',
+    addLabel: '新增币种',
+    newValue: '新币种',
+    id: 'USD',
+    setMock: 'setCurrencyEnabled',
+    deleteMock: 'deleteCurrency',
+    prepareDisabled(repository: Repository) {
+      repository.listCurrencies.mockResolvedValue([{
+        code: 'USD',
+        name: '美元',
+        symbol: '$',
+        cnyPerUnit: 7.3,
+        enabled: false
+      }]);
+    }
+  }
+] as const;
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -77,17 +168,76 @@ it('accepts 99.99% and rejects values even slightly above the shared fee boundar
   expect(repository.savePlatform).not.toHaveBeenCalled();
 });
 
-it('can disable and reactivate a persisted master-data row', async () => {
+it.each(editorCases)('reactivates a persisted $name through the matching repository binding', async ({ tab, value, id, setMock, prepareDisabled }) => {
   const repository = createRepository();
+  prepareDisabled(repository);
   render(<SettingsPage repository={repository} />);
-  const row = (await screen.findByDisplayValue('22座中巴')).closest('tr')!;
-  fireEvent.click(within(row).getByRole('button', { name: '停用' }));
-  await waitFor(() => expect(repository.setVehicleEnabled).toHaveBeenCalledWith('bus-22', false));
-  expect(within(row).getByRole('button', { name: '恢复可用' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: tab }));
+  const row = (await screen.findByDisplayValue(value)).closest('tr')!;
 
   fireEvent.click(within(row).getByRole('button', { name: '恢复可用' }));
-  await waitFor(() => expect(repository.setVehicleEnabled).toHaveBeenCalledWith('bus-22', true));
+
+  await waitFor(() => expect(repository[setMock]).toHaveBeenCalledWith(id, true));
   expect(within(row).getByRole('button', { name: '停用' })).toBeVisible();
+});
+
+it.each(editorCases)('keeps a persisted $name unchanged when the repository updates zero records', async ({ tab, value, id, setMock }) => {
+  const repository = createRepository();
+  repository[setMock].mockResolvedValueOnce(0);
+  render(<SettingsPage repository={repository} />);
+  fireEvent.click(screen.getByRole('button', { name: tab }));
+  const row = (await screen.findByDisplayValue(value)).closest('tr')!;
+
+  fireEvent.click(within(row).getByRole('button', { name: '停用' }));
+
+  expect(await within(row).findByRole('alert')).toHaveTextContent('停用失败：记录不存在');
+  expect(repository[setMock]).toHaveBeenCalledWith(id, false);
+  expect(within(row).getByRole('button', { name: '停用' })).toBeVisible();
+});
+
+it.each(editorCases)('toggles an unsaved $name locally without calling the repository', async ({ tab, addLabel, newValue, setMock }) => {
+  const repository = createRepository();
+  render(<SettingsPage repository={repository} />);
+  fireEvent.click(screen.getByRole('button', { name: tab }));
+  fireEvent.click(screen.getByRole('button', { name: addLabel }));
+  const row = screen.getByDisplayValue(newValue).closest('tr')!;
+
+  fireEvent.click(within(row).getByRole('button', { name: '停用' }));
+
+  expect(repository[setMock]).not.toHaveBeenCalled();
+  expect(within(row).getByRole('button', { name: '恢复可用' })).toBeVisible();
+});
+
+it('preserves newer row changes while another row save is pending and serializes that row actions', async () => {
+  const repository = createRepository();
+  repository.listVehicles.mockResolvedValue([
+    { id: 'bus-22', name: '22座中巴', capacity: 22, prices: { low: 1600, peak: 1800, superPeak: 2200 }, enabled: true },
+    { id: 'van-9', name: '9座商务车', capacity: 9, prices: { low: 900, peak: 1100, superPeak: 1300 }, enabled: true }
+  ]);
+  const save = deferred<string>();
+  repository.saveVehicle.mockImplementationOnce(() => save.promise);
+  const confirm = vi.spyOn(window, 'confirm');
+  render(<SettingsPage repository={repository} />);
+  const savingRow = (await screen.findByDisplayValue('22座中巴')).closest('tr')!;
+  const editingInput = await screen.findByDisplayValue('9座商务车');
+
+  fireEvent.click(within(savingRow).getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(repository.saveVehicle).toHaveBeenCalledTimes(1));
+  expect(within(savingRow).getByRole('button', { name: '保存' })).toBeDisabled();
+  expect(within(savingRow).getByRole('button', { name: '停用' })).toBeDisabled();
+  expect(within(savingRow).getByRole('button', { name: '删除' })).toBeDisabled();
+
+  fireEvent.click(within(savingRow).getByRole('button', { name: '停用' }));
+  fireEvent.click(within(savingRow).getByRole('button', { name: '删除' }));
+  expect(repository.setVehicleEnabled).not.toHaveBeenCalled();
+  expect(repository.deleteVehicle).not.toHaveBeenCalled();
+  expect(confirm).not.toHaveBeenCalled();
+
+  fireEvent.change(editingInput, { target: { value: '保留的新名称' } });
+  save.resolve('bus-22');
+
+  await waitFor(() => expect(within(savingRow).getByRole('button', { name: '保存' })).toBeEnabled());
+  expect(screen.getByDisplayValue('保留的新名称')).toBeVisible();
 });
 
 it('requires confirmation before deleting a persisted vehicle', async () => {
@@ -102,6 +252,7 @@ it('requires confirmation before deleting a persisted vehicle', async () => {
   expect(repository.deleteVehicle).not.toHaveBeenCalled();
   expect(screen.getByDisplayValue('22座中巴')).toBeVisible();
 
+  await waitFor(() => expect(within(row).getByRole('button', { name: '删除' })).toBeEnabled());
   fireEvent.click(within(row).getByRole('button', { name: '删除' }));
   await waitFor(() => expect(repository.deleteVehicle).toHaveBeenCalledWith('bus-22'));
   expect(screen.queryByDisplayValue('22座中巴')).not.toBeInTheDocument();
@@ -148,47 +299,42 @@ it.each([
   }
 );
 
-it('removes an unsaved row without confirmation or repository deletion', async () => {
+it.each(editorCases)('removes an unsaved $name without confirmation or repository deletion', async ({ tab, addLabel, newValue, deleteMock }) => {
   const repository = createRepository();
   const confirm = vi.spyOn(window, 'confirm');
   render(<SettingsPage repository={repository} />);
-  fireEvent.click(screen.getByRole('button', { name: '新增车型' }));
-  const row = screen.getByDisplayValue('新车型').closest('tr')!;
+  fireEvent.click(screen.getByRole('button', { name: tab }));
+  fireEvent.click(screen.getByRole('button', { name: addLabel }));
+  const row = screen.getByDisplayValue(newValue).closest('tr')!;
 
   fireEvent.click(within(row).getByRole('button', { name: '删除' }));
 
   expect(confirm).not.toHaveBeenCalled();
-  expect(repository.deleteVehicle).not.toHaveBeenCalled();
-  expect(screen.queryByDisplayValue('新车型')).not.toBeInTheDocument();
+  expect(repository[deleteMock]).not.toHaveBeenCalled();
+  expect(screen.queryByDisplayValue(newValue)).not.toBeInTheDocument();
 });
 
-it('keeps a persisted row when repository deletion fails', async () => {
+it.each(editorCases)('keeps a persisted $name when repository deletion fails', async ({ tab, value, deleteMock }) => {
   const repository = createRepository();
-  repository.deleteVehicle.mockRejectedValueOnce(new Error('磁盘不可用'));
+  repository[deleteMock].mockRejectedValueOnce(new Error('磁盘不可用'));
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   render(<SettingsPage repository={repository} />);
-  const row = (await screen.findByDisplayValue('22座中巴')).closest('tr')!;
+  fireEvent.click(screen.getByRole('button', { name: tab }));
+  const row = (await screen.findByDisplayValue(value)).closest('tr')!;
 
   fireEvent.click(within(row).getByRole('button', { name: '删除' }));
 
   expect(await within(row).findByRole('alert')).toHaveTextContent('删除失败：磁盘不可用');
-  expect(screen.getByDisplayValue('22座中巴')).toBeVisible();
+  expect(screen.getByDisplayValue(value)).toBeVisible();
 });
 
-it('keeps a disabled row disabled when reactivation fails', async () => {
+it.each(editorCases)('keeps a disabled $name disabled when reactivation fails', async ({ tab, value, setMock, prepareDisabled }) => {
   const repository = createRepository();
-  repository.listVehicles.mockResolvedValue([
-    {
-      id: 'bus-22',
-      name: '22座中巴',
-      capacity: 22,
-      prices: { low: 1600, peak: 1800, superPeak: 2200 },
-      enabled: false
-    }
-  ]);
-  repository.setVehicleEnabled.mockRejectedValueOnce(new Error('磁盘不可用'));
+  prepareDisabled(repository);
+  repository[setMock].mockRejectedValueOnce(new Error('磁盘不可用'));
   render(<SettingsPage repository={repository} />);
-  const row = (await screen.findByDisplayValue('22座中巴')).closest('tr')!;
+  fireEvent.click(screen.getByRole('button', { name: tab }));
+  const row = (await screen.findByDisplayValue(value)).closest('tr')!;
 
   fireEvent.click(within(row).getByRole('button', { name: '恢复可用' }));
 
