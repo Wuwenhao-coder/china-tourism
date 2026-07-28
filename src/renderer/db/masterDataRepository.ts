@@ -73,6 +73,7 @@ export const masterDataRepository = {
   },
   setVehicleEnabled: (id: string, enabled: boolean) =>
     db.vehicles.update(id, { enabled }),
+  disableVehicle: (id: string) => masterDataRepository.setVehicleEnabled(id, false),
   async deleteVehicle(id: string): Promise<void> {
     await db.vehicles.delete(id);
   },
@@ -88,6 +89,7 @@ export const masterDataRepository = {
   },
   setCostTemplateEnabled: (id: string, enabled: boolean) =>
     db.costTemplates.update(id, { enabled }),
+  disableCostTemplate: (id: string) => masterDataRepository.setCostTemplateEnabled(id, false),
   async deleteCostTemplate(id: string): Promise<void> {
     await db.costTemplates.delete(id);
   },
@@ -99,6 +101,7 @@ export const masterDataRepository = {
   },
   setPlatformEnabled: (id: string, enabled: boolean) =>
     db.platforms.update(id, { enabled }),
+  disablePlatform: (id: string) => masterDataRepository.setPlatformEnabled(id, false),
   async deletePlatform(id: string): Promise<void> {
     await db.platforms.delete(id);
   },
@@ -122,6 +125,7 @@ export const masterDataRepository = {
   async setCurrencyEnabled(code: string, enabled: boolean): Promise<number> {
     return db.currencies.update(assertMutableCurrency(code), { enabled });
   },
+  disableCurrency: (code: string) => masterDataRepository.setCurrencyEnabled(code, false),
   async deleteCurrency(code: string): Promise<void> {
     await db.currencies.delete(assertMutableCurrency(code));
   }

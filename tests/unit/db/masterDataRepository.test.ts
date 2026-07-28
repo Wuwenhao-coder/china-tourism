@@ -195,6 +195,28 @@ describe('masterDataRepository', () => {
     expect(await db.currencies.get('USD')).toMatchObject({ enabled: true });
   });
 
+  it('keeps legacy disable entry points working until the settings page migrates', async () => {
+    await masterDataRepository.saveVehicle({
+      id: 'van7',
+      name: '7-seat van',
+      capacity: 7,
+      prices: { low: 800, peak: 900, superPeak: 1000 },
+      enabled: true
+    });
+
+    await masterDataRepository.disableVehicle('van7');
+    await masterDataRepository.disableCostTemplate('cost-1');
+    await masterDataRepository.disablePlatform('direct');
+    await masterDataRepository.disableCurrency('USD');
+
+    expect(await db.vehicles.get('van7')).toMatchObject({ enabled: false });
+    expect(await db.costTemplates.get('cost-1')).toMatchObject({ enabled: false });
+    expect(await db.platforms.get('direct')).toMatchObject({ enabled: false });
+    expect(await db.currencies.get('USD')).toMatchObject({ enabled: false });
+    await expect(masterDataRepository.disableCurrency('cny'))
+      .rejects.toThrow('CNY is reserved and immutable');
+  });
+
   it('permanently deletes each mutable master-data record', async () => {
     await masterDataRepository.saveVehicle({
       id: 'van7',
