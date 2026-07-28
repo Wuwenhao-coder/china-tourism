@@ -8,16 +8,20 @@ function createRepository() {
   return {
     listVehicles: vi.fn(async () => [{ id: 'bus-22', name: '22座中巴', capacity: 22, prices: { low: 1600, peak: 1800, superPeak: 2200 }, enabled: true }]),
     saveVehicle: vi.fn(async (_record: VehicleRecord) => 'bus-22'),
-    disableVehicle: vi.fn(async (_id: string) => 1),
+    setVehicleEnabled: vi.fn(async (_id: string, _enabled: boolean) => 1),
+    deleteVehicle: vi.fn(async (_id: string) => undefined),
     listCostTemplates: vi.fn(async () => [{ id: 'guide', name: '导游费', category: '人工', note: '中文服务', defaultRule: 'fixed' as const, enabled: true }]),
     saveCostTemplate: vi.fn(async (_record: CostTemplateRecord) => 'guide'),
-    disableCostTemplate: vi.fn(async (_id: string) => 1),
+    setCostTemplateEnabled: vi.fn(async (_id: string, _enabled: boolean) => 1),
+    deleteCostTemplate: vi.fn(async (_id: string) => undefined),
     listPlatforms: vi.fn(async () => [{ id: 'klook', name: 'Klook', feeRate: 0.18, enabled: true }]),
     savePlatform: vi.fn(async (_record: PlatformRecord) => 'klook'),
-    disablePlatform: vi.fn(async (_id: string) => 1),
+    setPlatformEnabled: vi.fn(async (_id: string, _enabled: boolean) => 1),
+    deletePlatform: vi.fn(async (_id: string) => undefined),
     listCurrencies: vi.fn(async () => [{ code: 'USD', name: '美元', symbol: '$', cnyPerUnit: 7.3, enabled: true }]),
     saveCurrency: vi.fn(async (_record: CurrencyRecord) => 'USD'),
-    disableCurrency: vi.fn(async (_code: string) => 1)
+    setCurrencyEnabled: vi.fn(async (_code: string, _enabled: boolean) => 1),
+    deleteCurrency: vi.fn(async (_code: string) => undefined)
   };
 }
 
@@ -69,13 +73,38 @@ it('accepts 99.99% and rejects values even slightly above the shared fee boundar
   expect(repository.savePlatform).not.toHaveBeenCalled();
 });
 
-it('can disable a master-data row without deleting it from the page', async () => {
+it('can disable and reactivate a persisted master-data row', async () => {
   const repository = createRepository();
   render(<SettingsPage repository={repository} />);
   const row = (await screen.findByDisplayValue('22座中巴')).closest('tr')!;
   fireEvent.click(within(row).getByRole('button', { name: '停用' }));
-  await waitFor(() => expect(repository.disableVehicle).toHaveBeenCalledWith('bus-22'));
-  expect(within(row).getByText('已停用')).toBeVisible();
+  await waitFor(() => expect(repository.setVehicleEnabled).toHaveBeenCalledWith('bus-22', false));
+  expect(within(row).getByRole('button', { name: '恢复可用' })).toBeVisible();
+
+  fireEvent.click(within(row).getByRole('button', { name: '恢复可用' }));
+  await waitFor(() => expect(repository.setVehicleEnabled).toHaveBeenCalledWith('bus-22', true));
+  expect(within(row).getByRole('button', { name: '停用' })).toBeVisible();
+});
+
+it('keeps a disabled row disabled when reactivation fails', async () => {
+  const repository = createRepository();
+  repository.listVehicles.mockResolvedValue([
+    {
+      id: 'bus-22',
+      name: '22座中巴',
+      capacity: 22,
+      prices: { low: 1600, peak: 1800, superPeak: 2200 },
+      enabled: false
+    }
+  ]);
+  repository.setVehicleEnabled.mockRejectedValueOnce(new Error('磁盘不可用'));
+  render(<SettingsPage repository={repository} />);
+  const row = (await screen.findByDisplayValue('22座中巴')).closest('tr')!;
+
+  fireEvent.click(within(row).getByRole('button', { name: '恢复可用' }));
+
+  expect(await within(row).findByRole('alert')).toHaveTextContent('恢复失败：磁盘不可用');
+  expect(within(row).getByRole('button', { name: '恢复可用' })).toBeVisible();
 });
 
 it('adds, saves, and disables a cost template through visible controls', async () => {
@@ -99,8 +128,8 @@ it('adds, saves, and disables a cost template through visible controls', async (
   })));
   const saved = repository.saveCostTemplate.mock.calls.at(-1)![0];
   fireEvent.click(within(row).getByRole('button', { name: '停用' }));
-  await waitFor(() => expect(repository.disableCostTemplate).toHaveBeenCalledWith(saved.id));
-  expect(within(row).getByText('已停用')).toBeVisible();
+  await waitFor(() => expect(repository.setCostTemplateEnabled).toHaveBeenCalledWith(saved.id, false));
+  expect(within(row).getByRole('button', { name: '恢复可用' })).toBeVisible();
 });
 
 it('renders canonical CNY as immutable and enabled at rate 1', async () => {
@@ -134,7 +163,7 @@ it('adds, saves, and disables a platform', async () => {
   await waitFor(() => expect(repository.savePlatform).toHaveBeenCalledWith(expect.objectContaining({ name: 'GetYourGuide', feeRate: 0.22 })));
   const saved = repository.savePlatform.mock.calls.at(-1)![0];
   fireEvent.click(within(row).getByRole('button', { name: '停用' }));
-  await waitFor(() => expect(repository.disablePlatform).toHaveBeenCalledWith(saved.id));
+  await waitFor(() => expect(repository.setPlatformEnabled).toHaveBeenCalledWith(saved.id, false));
 });
 
 it('adds a currency with a normalized real code, rejects duplicates, and can disable it', async () => {
@@ -162,7 +191,7 @@ it('adds a currency with a normalized real code, rejects duplicates, and can dis
   expect(within(row).getByLabelText('欧元代码')).toHaveValue('EUR');
   expect(within(row).getByLabelText('欧元代码')).toHaveAttribute('readonly');
   fireEvent.click(within(row).getByRole('button', { name: '停用' }));
-  await waitFor(() => expect(repository.disableCurrency).toHaveBeenCalledWith('EUR'));
+  await waitFor(() => expect(repository.setCurrencyEnabled).toHaveBeenCalledWith('EUR', false));
 });
 
 it('adds and saves a vehicle before disabling it', async () => {
@@ -178,13 +207,13 @@ it('adds and saves a vehicle before disabling it', async () => {
   await waitFor(() => expect(repository.saveVehicle).toHaveBeenCalledWith(expect.objectContaining({ name: '9座商务车', capacity: 9 })));
   const saved = repository.saveVehicle.mock.calls.at(-1)![0];
   fireEvent.click(within(row).getByRole('button', { name: '停用' }));
-  await waitFor(() => expect(repository.disableVehicle).toHaveBeenCalledWith(saved.id));
+  await waitFor(() => expect(repository.setVehicleEnabled).toHaveBeenCalledWith(saved.id, false));
 });
 
-it('shows localized row errors when save or disable rejects and preserves the row state', async () => {
+it('shows localized row errors when save or enable-state update rejects and preserves the row state', async () => {
   const repository = createRepository();
   repository.saveVehicle.mockRejectedValueOnce(new Error('磁盘不可用'));
-  repository.disableVehicle.mockRejectedValueOnce(new Error('网络中断'));
+  repository.setVehicleEnabled.mockRejectedValueOnce(new Error('网络中断'));
   render(<SettingsPage repository={repository} />);
   const row = (await screen.findByDisplayValue('22座中巴')).closest('tr')!;
 
