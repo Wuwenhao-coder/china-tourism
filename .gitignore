@@ -9,3 +9,14 @@
 
 # Isolated implementation worktrees
 .worktrees/
+
+# Local dependencies and build output
+node_modules/
+dist/
+dist-electron/
+*.tsbuildinfo
+release/
+test-results/
+playwright-report/
+*.tourplan
+*.tourbackup
