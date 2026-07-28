@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
-import { vi } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import type { CostTemplateRecord, CurrencyRecord, PlatformRecord, VehicleRecord } from '../../src/renderer/db/database';
 import { SettingsPage } from '../../src/renderer/features/settings/SettingsPage';
 
@@ -24,6 +24,10 @@ function createRepository() {
     deleteCurrency: vi.fn(async (_code: string) => undefined)
   };
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 it('offers the four approved master-data tabs and loads their records', async () => {
   const repository = createRepository();
@@ -84,6 +88,91 @@ it('can disable and reactivate a persisted master-data row', async () => {
   fireEvent.click(within(row).getByRole('button', { name: '恢复可用' }));
   await waitFor(() => expect(repository.setVehicleEnabled).toHaveBeenCalledWith('bus-22', true));
   expect(within(row).getByRole('button', { name: '停用' })).toBeVisible();
+});
+
+it('requires confirmation before deleting a persisted vehicle', async () => {
+  const repository = createRepository();
+  const confirm = vi.spyOn(window, 'confirm');
+  confirm.mockReturnValueOnce(false).mockReturnValueOnce(true);
+  render(<SettingsPage repository={repository} />);
+  const row = (await screen.findByDisplayValue('22座中巴')).closest('tr')!;
+
+  fireEvent.click(within(row).getByRole('button', { name: '删除' }));
+  expect(confirm).toHaveBeenCalledWith('确认永久删除车型“22座中巴”吗？删除后无法恢复。');
+  expect(repository.deleteVehicle).not.toHaveBeenCalled();
+  expect(screen.getByDisplayValue('22座中巴')).toBeVisible();
+
+  fireEvent.click(within(row).getByRole('button', { name: '删除' }));
+  await waitFor(() => expect(repository.deleteVehicle).toHaveBeenCalledWith('bus-22'));
+  expect(screen.queryByDisplayValue('22座中巴')).not.toBeInTheDocument();
+});
+
+it.each([
+  {
+    tab: '成本项目',
+    value: '导游费',
+    type: '成本项目',
+    deleteMock: 'deleteCostTemplate',
+    id: 'guide'
+  },
+  {
+    tab: '平台费率',
+    value: 'Klook',
+    type: '平台',
+    deleteMock: 'deletePlatform',
+    id: 'klook'
+  },
+  {
+    tab: '币种汇率',
+    value: '美元',
+    type: '币种',
+    deleteMock: 'deleteCurrency',
+    id: 'USD'
+  }
+] as const)(
+  'deletes a persisted $type after confirmation',
+  async ({ tab, value, type, deleteMock, id }) => {
+    const repository = createRepository();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<SettingsPage repository={repository} />);
+    fireEvent.click(screen.getByRole('button', { name: tab }));
+    const row = (await screen.findByDisplayValue(value)).closest('tr')!;
+
+    fireEvent.click(within(row).getByRole('button', { name: '删除' }));
+
+    await waitFor(() => expect(repository[deleteMock]).toHaveBeenCalledWith(id));
+    expect(window.confirm).toHaveBeenCalledWith(
+      `确认永久删除${type}“${value}”吗？删除后无法恢复。`
+    );
+    expect(screen.queryByDisplayValue(value)).not.toBeInTheDocument();
+  }
+);
+
+it('removes an unsaved row without confirmation or repository deletion', async () => {
+  const repository = createRepository();
+  const confirm = vi.spyOn(window, 'confirm');
+  render(<SettingsPage repository={repository} />);
+  fireEvent.click(screen.getByRole('button', { name: '新增车型' }));
+  const row = screen.getByDisplayValue('新车型').closest('tr')!;
+
+  fireEvent.click(within(row).getByRole('button', { name: '删除' }));
+
+  expect(confirm).not.toHaveBeenCalled();
+  expect(repository.deleteVehicle).not.toHaveBeenCalled();
+  expect(screen.queryByDisplayValue('新车型')).not.toBeInTheDocument();
+});
+
+it('keeps a persisted row when repository deletion fails', async () => {
+  const repository = createRepository();
+  repository.deleteVehicle.mockRejectedValueOnce(new Error('磁盘不可用'));
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  render(<SettingsPage repository={repository} />);
+  const row = (await screen.findByDisplayValue('22座中巴')).closest('tr')!;
+
+  fireEvent.click(within(row).getByRole('button', { name: '删除' }));
+
+  expect(await within(row).findByRole('alert')).toHaveTextContent('删除失败：磁盘不可用');
+  expect(screen.getByDisplayValue('22座中巴')).toBeVisible();
 });
 
 it('keeps a disabled row disabled when reactivation fails', async () => {
@@ -147,6 +236,8 @@ it('renders canonical CNY as immutable and enabled at rate 1', async () => {
   expect(within(cnyRow).getByLabelText('人民币人民币汇率')).toHaveAttribute('readonly');
   expect(within(cnyRow).getByText('基准币种')).toBeVisible();
   expect(within(cnyRow).queryByRole('button', { name: '停用' })).not.toBeInTheDocument();
+  expect(within(cnyRow).queryByRole('button', { name: '恢复可用' })).not.toBeInTheDocument();
+  expect(within(cnyRow).queryByRole('button', { name: '删除' })).not.toBeInTheDocument();
 });
 
 it('adds, saves, and disables a platform', async () => {
