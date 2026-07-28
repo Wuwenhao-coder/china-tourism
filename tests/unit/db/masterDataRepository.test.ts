@@ -1,8 +1,12 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveMaxSellable } from '../../../src/renderer/domain/pricing/capacity';
+import { calculatePricing } from '../../../src/renderer/domain/pricing/calculator';
 import { db } from '../../../src/renderer/db/database';
 import { masterDataRepository } from '../../../src/renderer/db/masterDataRepository';
+import { productRepository } from '../../../src/renderer/db/productRepository';
+import { versionRepository } from '../../../src/renderer/db/versionRepository';
+import { FIXTURE_EXPORT_INPUT } from '../../fixtures/exportInput';
 
 beforeEach(async () => {
   await db.delete();
@@ -119,7 +123,10 @@ describe('masterDataRepository', () => {
       cnyPerUnit: 2,
       enabled: true
     })).rejects.toThrow('CNY is reserved and immutable');
-    await expect(masterDataRepository.disableCurrency('cny')).rejects.toThrow('CNY is reserved and immutable');
+    await expect(masterDataRepository.setCurrencyEnabled('cny', false))
+      .rejects.toThrow('CNY is reserved and immutable');
+    await expect(masterDataRepository.deleteCurrency('cny'))
+      .rejects.toThrow('CNY is reserved and immutable');
 
     expect((await masterDataRepository.listCurrencies()).filter(({ code }) => code === 'CNY')).toEqual([
       expect.objectContaining({ code: 'CNY', cnyPerUnit: 1, enabled: true })
@@ -159,7 +166,7 @@ describe('masterDataRepository', () => {
     }
   });
 
-  it('can disable each kind of master-data record without deleting it', async () => {
+  it('can disable and reactivate every mutable master-data record', async () => {
     await masterDataRepository.saveVehicle({
       id: 'van7',
       name: '7-seat van',
@@ -167,15 +174,70 @@ describe('masterDataRepository', () => {
       prices: { low: 800, peak: 900, superPeak: 1000 },
       enabled: true
     });
-    await masterDataRepository.disableVehicle('van7');
-    await masterDataRepository.disableCostTemplate('cost-1');
-    await masterDataRepository.disablePlatform('direct');
-    await masterDataRepository.disableCurrency('USD');
+    await masterDataRepository.setVehicleEnabled('van7', false);
+    await masterDataRepository.setCostTemplateEnabled('cost-1', false);
+    await masterDataRepository.setPlatformEnabled('direct', false);
+    await masterDataRepository.setCurrencyEnabled('USD', false);
 
-    expect((await masterDataRepository.listVehicles()).find((item) => item.id === 'van7')?.enabled).toBe(false);
-    expect((await masterDataRepository.listCostTemplates()).find((item) => item.id === 'cost-1')?.enabled).toBe(false);
-    expect((await masterDataRepository.listPlatforms()).find((item) => item.id === 'direct')?.enabled).toBe(false);
-    expect((await masterDataRepository.listCurrencies()).find((item) => item.code === 'USD')?.enabled).toBe(false);
-    expect((await masterDataRepository.listCurrencies()).find((item) => item.code === 'CNY')?.enabled).toBe(true);
+    expect(await db.vehicles.get('van7')).toMatchObject({ enabled: false });
+    expect(await db.costTemplates.get('cost-1')).toMatchObject({ enabled: false });
+    expect(await db.platforms.get('direct')).toMatchObject({ enabled: false });
+    expect(await db.currencies.get('USD')).toMatchObject({ enabled: false });
+
+    await masterDataRepository.setVehicleEnabled('van7', true);
+    await masterDataRepository.setCostTemplateEnabled('cost-1', true);
+    await masterDataRepository.setPlatformEnabled('direct', true);
+    await masterDataRepository.setCurrencyEnabled('USD', true);
+
+    expect(await db.vehicles.get('van7')).toMatchObject({ enabled: true });
+    expect(await db.costTemplates.get('cost-1')).toMatchObject({ enabled: true });
+    expect(await db.platforms.get('direct')).toMatchObject({ enabled: true });
+    expect(await db.currencies.get('USD')).toMatchObject({ enabled: true });
+  });
+
+  it('permanently deletes each mutable master-data record', async () => {
+    await masterDataRepository.saveVehicle({
+      id: 'van7',
+      name: '7-seat van',
+      capacity: 7,
+      prices: { low: 800, peak: 900, superPeak: 1000 },
+      enabled: true
+    });
+
+    await masterDataRepository.deleteVehicle('van7');
+    await masterDataRepository.deleteCostTemplate('cost-1');
+    await masterDataRepository.deletePlatform('direct');
+    await masterDataRepository.deleteCurrency('USD');
+
+    expect(await db.vehicles.get('van7')).toBeUndefined();
+    expect(await db.costTemplates.get('cost-1')).toBeUndefined();
+    expect(await db.platforms.get('direct')).toBeUndefined();
+    expect(await db.currencies.get('USD')).toBeUndefined();
+    expect(await db.currencies.get('CNY')).toMatchObject({ enabled: true, cnyPerUnit: 1 });
+  });
+
+  it('does not remove an immutable product snapshot when master data is deleted', async () => {
+    const product = await productRepository.create({
+      code: 'MASTER-SNAPSHOT',
+      name: 'Master data snapshot',
+      tags: []
+    });
+    const inputs = structuredClone(FIXTURE_EXPORT_INPUT.version.inputs);
+    const version = await versionRepository.saveSnapshot(
+      product.id,
+      'Before deletion',
+      inputs,
+      calculatePricing(inputs)
+    );
+
+    await masterDataRepository.deleteCostTemplate('cost-1');
+    await masterDataRepository.deletePlatform('direct');
+    await masterDataRepository.deleteCurrency('USD');
+
+    expect(await versionRepository.get(version.id)).toMatchObject({
+      id: version.id,
+      productId: product.id,
+      inputs
+    });
   });
 });

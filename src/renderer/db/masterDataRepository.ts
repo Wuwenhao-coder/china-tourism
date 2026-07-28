@@ -57,13 +57,25 @@ function validateCurrency(record: CurrencyRecord): void {
   }
 }
 
+function assertMutableCurrency(code: string): string {
+  const normalized = normalizeCurrencyCode(code);
+  if (normalized === CANONICAL_CNY.code) {
+    throw new Error('CNY is reserved and immutable');
+  }
+  return normalized;
+}
+
 export const masterDataRepository = {
   listVehicles: () => db.vehicles.orderBy('name').toArray(),
   async saveVehicle(record: VehicleRecord): Promise<string> {
     validateVehicle(record);
     return db.vehicles.put(structuredClone(record));
   },
-  disableVehicle: (id: string) => db.vehicles.update(id, { enabled: false }),
+  setVehicleEnabled: (id: string, enabled: boolean) =>
+    db.vehicles.update(id, { enabled }),
+  async deleteVehicle(id: string): Promise<void> {
+    await db.vehicles.delete(id);
+  },
 
   listCostTemplates: () => db.costTemplates.orderBy('name').toArray(),
   async saveCostTemplate(record: CostTemplateRecord): Promise<string> {
@@ -74,14 +86,22 @@ export const masterDataRepository = {
       note: record.note ?? ''
     }));
   },
-  disableCostTemplate: (id: string) => db.costTemplates.update(id, { enabled: false }),
+  setCostTemplateEnabled: (id: string, enabled: boolean) =>
+    db.costTemplates.update(id, { enabled }),
+  async deleteCostTemplate(id: string): Promise<void> {
+    await db.costTemplates.delete(id);
+  },
 
   listPlatforms: () => db.platforms.orderBy('name').toArray(),
   async savePlatform(record: PlatformRecord): Promise<string> {
     validatePlatform(record);
     return db.platforms.put(structuredClone(record));
   },
-  disablePlatform: (id: string) => db.platforms.update(id, { enabled: false }),
+  setPlatformEnabled: (id: string, enabled: boolean) =>
+    db.platforms.update(id, { enabled }),
+  async deletePlatform(id: string): Promise<void> {
+    await db.platforms.delete(id);
+  },
 
   listCurrencies: () => db.currencies.orderBy('code').toArray(),
   async saveCurrency(record: CurrencyRecord): Promise<string> {
@@ -99,11 +119,10 @@ export const masterDataRepository = {
     validateCurrency(normalized);
     return db.currencies.put(structuredClone(normalized));
   },
-  async disableCurrency(code: string) {
-    const normalized = normalizeCurrencyCode(code);
-    if (normalized === CANONICAL_CNY.code) {
-      throw new Error('CNY is reserved and immutable');
-    }
-    return db.currencies.update(normalized, { enabled: false });
+  async setCurrencyEnabled(code: string, enabled: boolean): Promise<number> {
+    return db.currencies.update(assertMutableCurrency(code), { enabled });
+  },
+  async deleteCurrency(code: string): Promise<void> {
+    await db.currencies.delete(assertMutableCurrency(code));
   }
 };
