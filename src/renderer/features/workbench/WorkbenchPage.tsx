@@ -212,7 +212,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
         <div className="form-grid">
           <label>选择车型<select aria-label="选择车型" value={selectedVehicleId} onChange={(event) => selectVehicle(event.target.value)}><option value="">手动输入</option>{vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>)}</select></label>
           <label>车型核载人数<input aria-label="车型核载人数" inputMode="numeric" value={capacityText} onChange={(event) => updateCapacity(event.target.value)} />{capacityError && <span className="field-error" role="alert">{capacityError}</span>}</label>
-          <label>最大可售人数<input aria-label="最大可售人数" inputMode="numeric" value={maxSellableText} onChange={(event) => updateMax(event.target.value)} /><span className="field-help">{capacityError || maxSellableError ? '计算范围：—' : `计算范围：1～${maxSellable}人`}</span>{maxSellableError && <span className="field-error" role="alert">{maxSellableError}</span>}</label>
+          <label>最大可售人数<span className="capacity-control-row"><input aria-label="最大可售人数" inputMode="numeric" value={maxSellableText} onChange={(event) => updateMax(event.target.value)} /><span className="field-help capacity-range">{capacityError || maxSellableError ? '计算范围：—' : `计算范围：1～${maxSellable}人`}</span></span>{maxSellableError && <span className="field-error" role="alert">{maxSellableError}</span>}</label>
           <label>定价基准人数<select aria-label="定价基准人数" value={draft.benchmarkPax} onChange={(event) => setDraft((current) => ({ ...current, benchmarkPax: Number(event.target.value) }))}>{benchmarkOptions.map((pax) => <option key={pax} value={pax}>{pax}人</option>)}</select></label>
         </div>
       </div>

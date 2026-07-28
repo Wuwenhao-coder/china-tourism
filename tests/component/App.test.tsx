@@ -16,6 +16,9 @@ afterEach(async () => {
 it('opens on the pricing workbench', () => {
   render(<App />);
   expect(screen.getByRole('heading', { name: '核价工作台' })).toBeVisible();
+  expect(screen.getByText('Gala')).toBeVisible();
+  expect(screen.queryByText('乐达')).not.toBeInTheDocument();
+  expect(screen.getByText('入境游核价')).toBeVisible();
 });
 
 it('opens the settings page from the navigation', () => {

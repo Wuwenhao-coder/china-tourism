@@ -163,7 +163,7 @@ export function App({ versionStore = versionRepository }: { versionStore?: Versi
   return (
     <div className="app-shell">
       <aside className="side-nav" inert={saveDialog !== undefined} aria-hidden={saveDialog !== undefined ? true : undefined}>
-        <div className="brand"><span>乐达</span><strong>入境游核价</strong></div>
+        <div className="brand"><span>Gala</span><strong>入境游核价</strong></div>
         <nav aria-label="主导航">
           <button className={page === 'workbench' ? 'active' : ''} aria-current={page === 'workbench' ? 'page' : undefined} onClick={() => navigate('workbench')}>核价工作台</button>
           <button className={page === 'products' || page === 'product-detail' ? 'active' : ''} aria-current={page === 'products' || page === 'product-detail' ? 'page' : undefined} onClick={() => navigate('products')}>产品库</button>

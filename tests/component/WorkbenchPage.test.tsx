@@ -24,6 +24,10 @@ it('defaults 22 seats to 20 and accepts a lower custom sellable limit', async ()
   expect(screen.getByLabelText('最大可售人数')).toHaveValue('20');
   fireEvent.change(screen.getByLabelText('最大可售人数'), { target: { value: '16' } });
   expect(await screen.findByText('计算范围：1～16人')).toBeVisible();
+  const maxSellableInput = screen.getByLabelText('最大可售人数');
+  const capacityRow = screen.getByText('计算范围：1～16人').closest('.capacity-control-row');
+  expect(capacityRow).not.toBeNull();
+  expect(capacityRow).toContainElement(maxSellableInput);
   expect(screen.getByLabelText('定价基准人数')).toHaveValue('10');
 });
 
