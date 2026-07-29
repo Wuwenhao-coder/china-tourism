@@ -1,23 +1,12 @@
 import { formatQuote } from '../../domain/pricing/format';
+import {
+  defaultCurrencies,
+  normalizeDisplayCurrencies,
+  type DisplayCurrency,
+  type QuoteRow
+} from './quoteDisplay';
 
-export interface QuoteRow {
-  id?: string;
-  name: string;
-  feeRate: number;
-  prices: Record<string, number>;
-}
-
-export interface DisplayCurrency {
-  code: string;
-  symbol: string;
-}
-
-const defaultCurrencies: DisplayCurrency[] = [
-  { code: 'CNY', symbol: '¥' },
-  { code: 'USD', symbol: '$' },
-  { code: 'JPY', symbol: '¥' },
-  { code: 'KRW', symbol: '₩' }
-];
+export type { DisplayCurrency, QuoteRow } from './quoteDisplay';
 
 interface PlatformCurrencyTableProps {
   rows: QuoteRow[];
@@ -29,10 +18,7 @@ export function PlatformCurrencyTable({ rows, codes, currencies }: PlatformCurre
   const configuredCurrencies = currencies ?? (codes === undefined
     ? defaultCurrencies
     : codes.map((code) => ({ code, symbol: defaultCurrencies.find((currency) => currency.code === code)?.symbol ?? code })));
-  const enabledCurrencies = [
-    { code: 'CNY', symbol: '¥' },
-    ...configuredCurrencies.filter(({ code }) => code !== 'CNY')
-  ];
+  const enabledCurrencies = normalizeDisplayCurrencies(configuredCurrencies);
 
   if (rows.length === 0) return <p className="result-empty" role="status">暂无启用的平台</p>;
 
