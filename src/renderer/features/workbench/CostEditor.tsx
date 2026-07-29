@@ -99,7 +99,13 @@ export function CostEditor({ items, onChange }: CostEditorProps) {
               return (
                 <tr key={item.id}>
                   <td>{item.id === 'vehicle-cost'
-                    ? <span>{item.name}</span>
+                    ? <input
+                        aria-label="车辆费用名称（只读）"
+                        className="cost-name-readonly"
+                        value={item.name}
+                        readOnly
+                        tabIndex={-1}
+                      />
                     : <><input aria-label={item.name ? `${item.name}名称` : '成本项目名称'} value={item.name} onChange={(event) => updateName(item, event.target.value)} />{itemErrors.name && <span className="row-error" role="alert">{itemErrors.name}</span>}</>}</td>
                   <td><input aria-label={`${item.name || '成本项目'}分类`} value={item.category ?? ''} onChange={(event) => patchItem(item.id, { category: event.target.value })} /></td>
                   <td><input aria-label={`${item.name || '成本项目'}备注`} value={item.note ?? ''} onChange={(event) => patchItem(item.id, { note: event.target.value })} /></td>

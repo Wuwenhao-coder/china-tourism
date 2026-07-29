@@ -34,7 +34,8 @@ it('replaces the unique vehicle cost row when another vehicle is selected', asyn
   const vehicle = await screen.findByLabelText('选择车型');
   fireEvent.change(vehicle, { target: { value: 'bus-22' } });
   fireEvent.change(vehicle, { target: { value: 'bus-35' } });
-  await waitFor(() => expect(screen.getAllByText('车辆费用')).toHaveLength(1));
+  await waitFor(() => expect(screen.getAllByRole('textbox', { name: '车辆费用名称（只读）' })).toHaveLength(1));
+  expect(screen.getByRole('textbox', { name: '车辆费用名称（只读）' })).toHaveValue('车辆费用');
   expect(screen.getByLabelText('车辆费用淡季单价')).toHaveValue('2400');
   expect(screen.getByLabelText('车型核载人数')).toHaveValue('35');
   expect(screen.getByLabelText('最大可售人数')).toHaveValue('33');

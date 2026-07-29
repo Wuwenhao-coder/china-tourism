@@ -132,3 +132,19 @@ Windows 下 `npm.cmd check` 会被 npm 解析为未知命令；按 `package.json
 - 2026-07-29 19:21:13 至 19:31:14（Asia/Shanghai）查询 `Microsoft-Windows-CodeIntegrity/Operational` 的 3033/3077 事件为 0；因此新包本轮**没有被 Code Integrity 拦截**。这不会覆盖或改写 2026-07-26 已记录的历史 3077/3033 证据。
 - 新产物仍为未签名文件。当前本机启动通过不等于其他企业设备一定允许未签名载荷；对外或跨组织分发仍应使用组织信任的 Windows 代码签名，并在目标策略设备补做安装/启动/卸载验收。
 - 本轮结束后已确认无 `旅游商品核价工具` 或 `electron` 验收残留进程，失败探测遗留的临时用户数据目录也已清理。
+
+## 2026-07-29 车辆费用只读字段视觉优化
+
+- 将成本项目首行的“车辆费用”由普通文本改为与其他成本名称输入框同尺寸、同字号、同圆角和同内边距的只读字段；采用浅灰底色区分不可编辑状态，不增加锁图标。
+- 1280px 视觉实测：只读字段与下一行可编辑字段均为 `133.398 × 44px`，字号 `15px`、圆角 `8px`、左右内边距 `10px`；只读底色为 `rgb(244, 246, 249)`，可编辑底色为 `rgb(255, 255, 255)`。
+- 新增组件回归测试，验证字段的只读语义、键盘顺序、样式类名及不会触发成本项目修改；同步更新工作台车辆行唯一性测试。
+- 完整门槛：`npm.cmd run check` 为 `30 passed / 310 passed`；`npm.cmd run build` 退出码 0；完整 Playwright 为 `5 passed / 1 skipped`；三视口布局、字体、溢出和控制台检查继续通过。
+- 真实软件验收：重新生成 x64 Setup、Portable 与 `win-unpacked`；`scripts/verify-package.ps1` 通过；fresh Portable 普通启动为 `1 passed (6.9s)`，`consoleProblems=[]`。
+- fresh `app.asar` 已直接读取并确认包含 `.cost-name-readonly`、`车辆费用名称（只读）` 和只读底色 `#f4f6f9`，不是仅依据 EXE 存在判断交付完成。
+- 聚焦视觉证据：`artifacts/design-qa/workbench-v2-vehicle-cost-readonly.png`。
+
+| 产物 | 生成时间（Asia/Shanghai） | 字节数 | SHA-256 | Authenticode |
+|---|---|---:|---|---|
+| `旅游商品核价工具-Setup-0.1.0.exe` | 2026-07-29 20:20:16 +08:00 | 105,811,235 | `C6E945695E200612DB143BF3282D90ABEFBAAB5C25E56B6E522EFAA62D658A6F` | `NotSigned` |
+| `旅游商品核价工具-Portable-0.1.0.exe` | 2026-07-29 20:20:19 +08:00 | 105,581,412 | `4B453A11B382E61DE615144B64AF004CC246E2154671BD741302A28E6DDC196C` | `NotSigned` |
+| `release/win-unpacked/resources/app.asar` | 2026-07-29 20:19:55 +08:00 | 43,475,528 | `DAC90119E31D4AADF9B5707EE3C6AE6CB9D52B920F464B03269A1C67C0E31343` | 不适用 |

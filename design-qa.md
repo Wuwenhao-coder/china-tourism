@@ -12,6 +12,35 @@ explicitly authorized removing those browser zoom checks from the release gate. 
 release acceptance baseline is the three Electron viewports below plus subsequent
 Windows local-application acceptance.
 
+## 2026-07-29 readonly vehicle-cost refinement
+
+The user-annotated Electron screenshot identified the first cost-name cell as visually
+abrupt because `车辆费用` rendered as plain text while the remaining cost names used
+bordered inputs. The approved solution keeps the field read-only but gives it the same
+control geometry and typography as the editable rows, with a light neutral background.
+
+Electron 1280×720 verification now creates a real 45-seat vehicle through the settings
+UI, selects it in the workbench, and measures the generated `车辆费用` row against the
+first editable cost-name input:
+
+| Check | Read-only vehicle cost | Editable cost name |
+| --- | ---: | ---: |
+| Height | 44px | 44px |
+| Font size | 15px | 15px |
+| Border radius | 8px | 8px |
+| Left/right padding | 10px / 10px | 10px / 10px |
+| Background | `rgb(244, 246, 249)` | `rgb(255, 255, 255)` |
+
+The read-only field remains out of the keyboard tab order and cannot change the
+vehicle-linked name. Component tests cover its read-only semantics and the existing
+vehicle-switch test still verifies that only one generated vehicle-cost row remains.
+
+Focused evidence:
+
+- `artifacts/design-qa/workbench-v2-vehicle-cost-readonly.png`
+
+Final result: passed.
+
 ## Approved visual source
 
 `E:\codex项目\入境游\.superpowers\brainstorm\100-1785310937\content\workbench-final-readable-v7.html`
@@ -27,6 +56,7 @@ release surface used for the measurements and screenshots below.
 - `artifacts/design-qa/workbench-v2-1920.png`
 - `artifacts/design-qa/workbench-v2-chrome-2048x921.png`
 - `artifacts/design-qa/workbench-v2-chrome-profit-panels.png`
+- `artifacts/design-qa/workbench-v2-vehicle-cost-readonly.png`
 
 No Chrome 125% or 150% screenshot was created.
 

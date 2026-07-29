@@ -22,6 +22,20 @@ it('renders the complete nine-column cost table in its own scroll region', () =>
   expect(screen.getByRole('table', { name: '成本项目明细表' })).toHaveClass('cost-table');
 });
 
+it('renders the vehicle cost name as a visually unified readonly field', () => {
+  const onChange = vi.fn();
+  render(<CostEditor items={[vehicleCost]} onChange={onChange} />);
+
+  const field = screen.getByRole('textbox', { name: '车辆费用名称（只读）' });
+  expect(field).toHaveValue('车辆费用');
+  expect(field).toHaveAttribute('readonly');
+  expect(field).toHaveAttribute('tabindex', '-1');
+  expect(field).toHaveClass('cost-name-readonly');
+
+  fireEvent.change(field, { target: { value: '其他费用' } });
+  expect(onChange).not.toHaveBeenCalled();
+});
+
 it('keeps existing editing behavior', () => {
   const onChange = vi.fn();
   render(<CostEditor items={[vehicleCost]} onChange={onChange} />);

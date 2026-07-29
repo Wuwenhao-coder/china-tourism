@@ -104,6 +104,8 @@ input:focus, select:focus, textarea:focus { border-color: #238b76; box-shadow: 0
 .cost-table th:nth-child(6), .cost-table th:nth-child(7), .cost-table th:nth-child(8) { width: 11%; }
 .cost-table th:nth-child(9) { width: 9%; }
 .cost-table td input, .cost-table td select { min-width: 0; }
+.cost-table .cost-name-readonly { border-color: #cad4e2; color: #24324a; background: #f4f6f9; cursor: default; box-shadow: none; }
+.cost-table .cost-name-readonly:focus { border-color: #cad4e2; box-shadow: none; }
 table { width: 100%; border-collapse: collapse; }
 th { padding: 10px; color: #6a7890; font-size: 12px; text-align: left; background: #f6f8fb; }
 td { border-top: 1px solid #e8edf4; padding: 10px; vertical-align: top; }

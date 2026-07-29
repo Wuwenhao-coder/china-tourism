@@ -65,6 +65,37 @@ test('workbench remains readable and uses the two-stage responsive layout', asyn
       }
       expect(costScroll.overflowX).toBe('auto');
 
+      if (viewport.width === 1280) {
+        const readonlyCostName = page.getByLabel('车辆费用名称（只读）');
+        const editableCostName = page
+          .locator('.cost-table tbody tr:not(:has(.cost-name-readonly)) td:first-child input')
+          .first();
+        const readonlyBounds = await readonlyCostName.boundingBox();
+        const editableBounds = await editableCostName.boundingBox();
+        const fieldStyles = await Promise.all([
+          readonlyCostName.evaluate(readCostFieldStyle),
+          editableCostName.evaluate(readCostFieldStyle)
+        ]);
+        console.log('[workbench-readonly-cost]', JSON.stringify({
+          readonlyBounds,
+          editableBounds,
+          readonlyStyle: fieldStyles[0],
+          editableStyle: fieldStyles[1]
+        }));
+        expect(readonlyBounds).not.toBeNull();
+        expect(editableBounds).not.toBeNull();
+        expect(Math.abs(readonlyBounds!.height - editableBounds!.height)).toBeLessThanOrEqual(1);
+        expect(fieldStyles[0].fontSize).toBe(fieldStyles[1].fontSize);
+        expect(fieldStyles[0].borderRadius).toBe(fieldStyles[1].borderRadius);
+        expect(fieldStyles[0].paddingLeft).toBe(fieldStyles[1].paddingLeft);
+        expect(fieldStyles[0].paddingRight).toBe(fieldStyles[1].paddingRight);
+        expect(fieldStyles[0].backgroundColor).toBe('rgb(244, 246, 249)');
+        expect(fieldStyles[1].backgroundColor).toBe('rgb(255, 255, 255)');
+        await page.locator('.cost-stage-card').screenshot({
+          path: path.join(screenshotDirectory, 'workbench-v2-vehicle-cost-readonly.png')
+        });
+      }
+
       const profitScroll = await page.locator('.profit-overview .profit-trend').evaluate((element) => ({
         clientHeight: element.clientHeight,
         scrollHeight: element.scrollHeight,
@@ -276,6 +307,7 @@ test('workbench remains readable and uses the two-stage responsive layout', asyn
 
 async function configureWorkbench(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: '核价工作台' })).toBeVisible();
+  await addVisualVehicle(page);
   await page.getByLabel('车型核载人数').fill('45');
   await expect(page.getByText('43 最大可售')).toBeVisible();
   await page.getByLabel('最大可售人数').fill('43');
@@ -287,6 +319,31 @@ async function configureWorkbench(page: Page): Promise<void> {
   await page.getByRole('button', { name: '多平台' }).click();
   await page.getByRole('button', { name: '当前季节' }).click();
   await expect(page.getByRole('heading', { name: '1～43人逐档盈亏' })).toBeVisible();
+}
+
+async function addVisualVehicle(page: Page): Promise<void> {
+  const name = '45座视觉验收巴士';
+  await page.getByRole('button', { name: '基础资料' }).click();
+  await page.getByRole('button', { name: '新增车型' }).click();
+  await page.getByLabel('新车型车型名称').fill(name);
+  await page.getByLabel(`${name}核载人数`).fill('45');
+  const row = page.getByRole('row').filter({ has: page.getByLabel(`${name}车型名称`) });
+  await row.getByRole('button', { name: '保存' }).click();
+  await expect(page.getByRole('status').filter({ hasText: `${name}已保存` })).toBeVisible();
+  await page.getByRole('button', { name: '核价工作台' }).click();
+  await page.getByLabel('选择车型').selectOption({ label: name });
+  await expect(page.getByLabel('车辆费用名称（只读）')).toHaveValue('车辆费用');
+}
+
+function readCostFieldStyle(element: Element) {
+  const style = getComputedStyle(element);
+  return {
+    fontSize: style.fontSize,
+    borderRadius: style.borderRadius,
+    paddingLeft: style.paddingLeft,
+    paddingRight: style.paddingRight,
+    backgroundColor: style.backgroundColor
+  };
 }
 
 async function panelBounds(page: Page) {
