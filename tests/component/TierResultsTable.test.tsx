@@ -26,6 +26,13 @@ it('shows every tier as integer CNY with explicit benchmark, loss, and break-eve
   expect(screen.getByRole('img', { name: '逐档盈亏趋势，保本点为2人，基准档为1人' })).toBeVisible();
 });
 
+it('can hide the embedded trend when a parent workspace owns it', () => {
+  render(<TierResultsTable result={result} benchmarkPax={1} showTrend={false} />);
+
+  expect(screen.queryByRole('img', { name: /逐档盈亏趋势/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('table')).toBeVisible();
+});
+
 it('shows a Chinese empty state when the current quote cannot break even', () => {
   const allLossResult: PricingResult = {
     ...result,
