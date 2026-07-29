@@ -74,6 +74,40 @@ td input, td select { min-width: 110px; }
 .choice-card:has(input:checked) { border-color: #238b76; background: #f1faf7; }
 .choice-card input { width: auto; min-height: auto; }
 .single-field { max-width: 340px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+.pricing-workspace { padding: 28px; }
+.pricing-workspace-header,
+.pricing-channel-row,
+.pricing-result-row { display: grid; gap: 20px; }
+.pricing-workspace-header { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-bottom: 20px; }
+.pricing-workspace-header h2 { margin: 3px 0 7px; color: #1e304d; }
+.pricing-workspace-header p { margin: 0; color: #66758c; line-height: 1.55; }
+.pricing-workspace-switches { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.pricing-channel-row { grid-template-columns: minmax(330px, .72fr) minmax(0, 1.28fr); align-items: stretch; }
+.pricing-result-row { grid-template-columns: minmax(360px, .72fr) minmax(0, 1.28fr); align-items: stretch; margin-top: 20px; }
+.pricing-control-panel,
+.channel-quotes,
+.profit-overview,
+.tier-result-panel { min-width: 0; border: 1px solid #dbe3ee; border-radius: 14px; padding: 20px; background: #fff; }
+.pricing-control-panel .section-heading h3,
+.channel-quotes .section-heading h3,
+.profit-overview .section-heading h3 { margin: 0; color: #1e304d; font-size: 17px; }
+.pricing-control-panel .section-heading p { margin: 5px 0 0; color: #66758c; font-weight: 400; line-height: 1.5; }
+.pricing-net-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; border-radius: 10px; padding: 12px 14px; color: #40516a; background: #eef5f3; }
+.pricing-net-summary strong { color: #176b5b; }
+.channel-quote-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: stretch; gap: 12px; height: calc(100% - 48px); }
+.channel-quote-card { display: flex; min-height: 184px; flex-direction: column; border: 1px solid #dce4ee; border-radius: 11px; padding: 16px; background: #fbfcfe; }
+.channel-quote-card header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.channel-quote-card h3 { margin: 0; color: #1e304d; font-size: 17px; }
+.channel-quote-card header span { color: #66758c; font-size: 12px; }
+.channel-cny-price { margin: 24px 0 18px; color: #176b5b; font-size: 22px; }
+.channel-currency-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.currency-chip { border-radius: 99px; padding: 6px 9px; color: #33435d; font-size: 12px; font-weight: 750; }
+.currency-chip.is-usd { background: #eaf4ff; }
+.currency-chip.is-jpy { background: #fff3df; }
+.currency-chip.is-krw { background: #f2edff; }
+.currency-chip.is-neutral { background: #f2f5f8; }
 
 .settings-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
 .settings-tabs button { border: 0; border-radius: 9px 9px 0 0; padding: 11px 18px; color: #52627b; background: #e8edf4; }

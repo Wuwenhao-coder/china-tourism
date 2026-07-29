@@ -73,7 +73,7 @@ it('marks results stale whenever the visible pricing-mode value is invalid', () 
   fireEvent.change(screen.getByLabelText('成本加价率（%）'), { target: { value: '-1' } });
   expect(screen.getByText('成本加价率不能小于0')).toBeVisible();
   expect(container).not.toHaveTextContent('NaN');
-  expect(screen.getByText('计算有误，平台报价暂不可用')).toBeVisible();
+  expect(screen.getByText('计算有误，渠道报价暂不可用')).toBeVisible();
 });
 
 it('uses explicit season tabs and allows the benchmark tier to be selected', () => {
@@ -121,7 +121,7 @@ it('marks results stale for invalid visible capacity or sellable limit and recov
   expect(limit).toHaveValue('21');
   expect(screen.getByText('最大可售人数必须在1到20之间')).toBeVisible();
   expect(screen.getByText('容量关系暂不可用')).toBeVisible();
-  expect(screen.getByText('计算有误，平台报价暂不可用')).toBeVisible();
+  expect(screen.getByText('计算有误，渠道报价暂不可用')).toBeVisible();
 
   fireEvent.change(limit, { target: { value: '16' } });
   expect(screen.queryByText('最大可售人数必须在1到20之间')).not.toBeInTheDocument();
@@ -227,18 +227,44 @@ it('connects tier, season, platform, and currency result views to the workbench'
 
   render(<WorkbenchPage repository={resultsRepository} />);
 
-  expect(await screen.findByRole('heading', { name: '第3区｜逐档盈亏' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: '报价联动中心' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: '不同渠道对应卖价' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: '关键盈亏与趋势' })).toBeVisible();
   expect(screen.getByRole('heading', { name: '1～20人逐档盈亏' })).toBeVisible();
-  expect(screen.getByRole('heading', { name: '第4区｜平台与币种报价' })).toBeVisible();
-  expect(screen.getByRole('columnheader', { name: 'USD' })).toBeVisible();
+  expect(screen.queryByText('SECTION 3')).not.toBeInTheDocument();
+  expect(screen.queryByText('SECTION 4')).not.toBeInTheDocument();
+  const directQuote = screen.getByRole('article', { name: '直销渠道报价' });
+  expect(within(directQuote).getByText(/USD/)).toBeVisible();
+  expect(screen.getByRole('article', { name: 'Klook渠道报价' })).toBeVisible();
 
   fireEvent.click(screen.getByRole('button', { name: '三季对比' }));
   expect(screen.getByRole('heading', { name: '超旺季' })).toBeVisible();
 
   fireEvent.click(screen.getByRole('button', { name: '单平台' }));
   expect(screen.getByLabelText('选择报价平台')).toBeVisible();
-  expect(screen.getByRole('row', { name: /直销/ })).toBeVisible();
-  expect(screen.queryByRole('row', { name: /Klook/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('article', { name: '直销渠道报价' })).toBeVisible();
+  expect(screen.queryByRole('article', { name: 'Klook渠道报价' })).not.toBeInTheDocument();
+});
+
+it('updates the channel quote and profit indicators from the same pricing change', async () => {
+  render(<WorkbenchPage repository={repository} />);
+  fireEvent.change(await screen.findByLabelText('选择车型'), { target: { value: 'bus-22' } });
+
+  const directQuote = screen.getByRole('article', { name: '直销渠道报价' });
+  const profitOverview = screen.getByRole('heading', { name: '关键盈亏与趋势' }).closest('section')!;
+  expect(within(directQuote).getByText('CNY ¥216.00')).toBeVisible();
+  expect(within(profitOverview).getByText('¥360')).toBeVisible();
+
+  fireEvent.change(screen.getByLabelText('成本加价率（%）'), { target: { value: '25' } });
+  expect(within(directQuote).getByText('CNY ¥225.00')).toBeVisible();
+  expect(within(profitOverview).getByText('¥450')).toBeVisible();
+
+  fireEvent.click(screen.getByRole('radio', { name: '固定平台前净价' }));
+  fireEvent.change(screen.getByLabelText('平台前净价（元/人）'), { target: { value: '680' } });
+  const fixedDirectQuote = screen.getByRole('article', { name: '直销渠道报价' });
+  const fixedProfitOverview = screen.getByRole('heading', { name: '关键盈亏与趋势' }).closest('section')!;
+  expect(within(fixedDirectQuote).getByText('CNY ¥680.00')).toBeVisible();
+  expect(within(fixedProfitOverview).getByText('¥5,000')).toBeVisible();
 });
 
 it('keeps CNY equal to the platform base price when the CNY exchange rate is misconfigured', async () => {
@@ -254,7 +280,9 @@ it('keeps CNY equal to the platform base price when the CNY exchange rate is mis
   render(<WorkbenchPage repository={misconfiguredCnyRepository} />);
   fireEvent.change(await screen.findByLabelText('选择车型'), { target: { value: 'bus-22' } });
 
-  expect(await screen.findByRole('row', { name: /Klook 18\.00% ¥263\.41 \$36\.08/ })).toBeVisible();
+  const klookQuote = await screen.findByRole('article', { name: 'Klook渠道报价' });
+  expect(within(klookQuote).getByText('CNY ¥263.41')).toBeVisible();
+  expect(within(klookQuote).getByText('USD $36.08')).toBeVisible();
   expect(screen.queryByText('¥131.71')).not.toBeInTheDocument();
 });
 
@@ -269,10 +297,10 @@ it('always shows CNY before enabled foreign currencies when the CNY master recor
 
   render(<WorkbenchPage repository={noActiveCnyRepository} />);
 
-  await waitFor(() => expect(screen.queryByRole('columnheader', { name: 'JPY' })).not.toBeInTheDocument());
-  const platformTable = screen.getByRole('columnheader', { name: '平台' }).closest('table');
-  expect(platformTable).not.toBeNull();
-  expect(within(platformTable!).getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['平台', '费率', 'CNY', 'USD']);
+  const directQuote = await screen.findByRole('article', { name: '直销渠道报价' });
+  expect(within(directQuote).getByText(/^CNY /)).toBeVisible();
+  expect(within(directQuote).getByText(/^USD /)).toBeVisible();
+  expect(within(directQuote).queryByText(/^JPY /)).not.toBeInTheDocument();
 });
 
 it('retries only failed non-cost sources and preserves every edited or added draft cost', async () => {

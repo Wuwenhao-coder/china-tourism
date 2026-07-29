@@ -224,8 +224,9 @@ it('opens a complete historical draft and saves edits as a new immutable version
   expect(screen.getByRole('radio', { name: '按成本加价' })).toBeChecked();
   expect(screen.getByLabelText('成本加价率（%）')).toHaveValue('15');
   expect(screen.getByDisplayValue('专属导游')).toBeVisible();
-  expect(screen.getByRole('columnheader', { name: 'EUR' })).toBeVisible();
-  expect(screen.getByRole('row', { name: /合作渠道 12\.00%/ })).toBeVisible();
+  const partnerQuote = screen.getByRole('article', { name: '合作渠道渠道报价' });
+  expect(within(partnerQuote).getByText('费率12.00%')).toBeVisible();
+  expect(within(partnerQuote).getByText('EUR €18.15')).toHaveClass('currency-chip', 'is-neutral');
   fireEvent.change(screen.getByLabelText('车型核载人数'), { target: { value: '20' } });
   fireEvent.click(screen.getByRole('button', { name: '保存当前草稿' }));
   expect(await screen.findByRole('heading', { name: '保存为 V2' })).toBeVisible();
