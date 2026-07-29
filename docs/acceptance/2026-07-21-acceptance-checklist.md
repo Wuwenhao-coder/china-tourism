@@ -86,8 +86,9 @@ Windows 下 `npm.cmd check` 会被 npm 解析为未知命令；按 `package.json
 |---|---:|---|
 | `npm.cmd run check` | 0 | TypeScript project build 通过；Vitest `31 passed (31)` 个测试文件、`310 passed (310)` 项测试 |
 | `npm.cmd run build` | 0 | renderer 139 modules、Electron main 5 modules、preload 2 modules 构建成功；仅保留既有的大 chunk 提示 |
-| `npx.cmd playwright test` | 0 | 完整 Electron/文件工作流 `5 passed`，包括核心核价、导出文件、Portable 独立启动与持久化、版本交换、三视口布局 |
+| `npx.cmd playwright test` | 0 | 完整 Electron/文件工作流 `5 passed, 1 skipped`；默认跳过需要显式 opt-in 的普通 Portable V2 smoke，其他核心核价、导出、Portable 持久化、版本交换和三视口布局均通过 |
 | `npx.cmd playwright test tests/e2e/packaged-app.spec.ts` | 0 | 在重新打包后复验 fresh Portable，独立启动、重启与本地数据持久化 `1 passed` |
+| `$env:RUN_PACKAGED_V2_SMOKE='1'; npx.cmd playwright test packaged-v2-smoke.spec.ts` | 0 | 在受限沙箱外运行 checked-in 普通启动探测，`1 passed (6.8s)`；实际启动参数只有隔离 user-data-dir 和 remote-debugging-port |
 | `npm.cmd run dist:win` | 0 | 首次在受限网络内因缺失 Electron 缓存失败；按权限规范允许下载后，用同一命令成功生成 x64 Setup、Portable 和 `win-unpacked` |
 | `powershell -ExecutionPolicy Bypass -File scripts/verify-package.ps1` | 0 | 输出 `Verified 旅游商品核价工具-Setup-0.1.0.exe and 旅游商品核价工具-Portable-0.1.0.exe` |
 
@@ -118,9 +119,10 @@ Windows 下 `npm.cmd check` 会被 npm 解析为未知命令；按 `package.json
 
 ### fresh Portable 普通启动与 Code Integrity
 
-- fresh Portable 普通启动验收没有关闭或修改 Smart App Control、App Control、Code Integrity 或其他 Windows 安全策略，也没有使用 `--no-sandbox`。
-- 受限进程环境内的首次探测因测试进程清理权限不足在 90 秒超时；该次结果不作为通过证据。随后按权限规范在受限沙箱外运行同一普通启动探测，`1 passed (5.3s)`。
-- 实际页面 URL 为 Portable 解包目录中的 `file:///.../resources/app.asar/dist/index.html`；实测 `workbench-stage=2`，并看到 `报价联动中心`、`定价方式`、`不同渠道对应卖价`、`关键盈亏与趋势`、`1～20人逐档盈亏`，对应 V2 的五个关键布局区域全部存在。
-- 2026-07-29 18:58:42 至 19:13:43（Asia/Shanghai）查询 `Microsoft-Windows-CodeIntegrity/Operational` 的 3033/3077 事件为 0；因此新包本轮**没有被 Code Integrity 拦截**。这不会覆盖或改写 2026-07-26 已记录的历史 3077/3033 证据。
+- 可复现入口保留在 `tests/e2e/packaged-v2-smoke.spec.ts`。默认 `npx.cmd playwright test` 将它标为 skipped，不启动普通程序；设置 `RUN_PACKAGED_V2_SMOKE=1` 才会运行。
+- 精确复验命令为 `$env:RUN_PACKAGED_V2_SMOKE='1'; npx.cmd playwright test packaged-v2-smoke.spec.ts`。测试代码和输出均审计实际 `spawnargs`，本次只有 `--user-data-dir=...` 与 `--remote-debugging-port=51037`，明确没有 `--no-sandbox`。
+- fresh Portable 普通启动验收没有关闭或修改 Smart App Control、App Control、Code Integrity 或其他 Windows 安全策略。受限沙箱外复验结果为 `1 passed (6.8s)`。
+- 实际页面 URL 为 Portable 解包目录中的 `file:///.../resources/app.asar/dist/index.html`；实测 `workbench-stage=2`，且 `.pricing-workspace`、`.pricing-control-panel`、`.channel-quotes`、`.profit-overview`、`.tier-result-panel` 均为 1；页面同时看到 `报价联动中心`、`定价方式`、`不同渠道对应卖价`、`关键盈亏与趋势`、`1～20人逐档盈亏`。
+- 2026-07-29 19:21:13 至 19:31:14（Asia/Shanghai）查询 `Microsoft-Windows-CodeIntegrity/Operational` 的 3033/3077 事件为 0；因此新包本轮**没有被 Code Integrity 拦截**。这不会覆盖或改写 2026-07-26 已记录的历史 3077/3033 证据。
 - 新产物仍为未签名文件。当前本机启动通过不等于其他企业设备一定允许未签名载荷；对外或跨组织分发仍应使用组织信任的 Windows 代码签名，并在目标策略设备补做安装/启动/卸载验收。
 - 本轮结束后已确认无 `旅游商品核价工具` 或 `electron` 验收残留进程，失败探测遗留的临时用户数据目录也已清理。
