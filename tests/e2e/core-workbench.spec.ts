@@ -16,13 +16,16 @@ test('22-seat workbench defaults to twenty and accepts sixteen', async () => {
     });
     const page = await app.firstWindow();
     await page.getByLabel('车型核载人数').fill('22');
-    await expect(page.getByText('计算范围：1～20人')).toBeVisible();
+    await expect(page.getByText('22 核载')).toBeVisible();
+    await expect(page.getByText('20 最大可售')).toBeVisible();
+    await expect(page.getByText('上限 20')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '报价联动中心' })).toBeVisible();
     await expect(page.getByRole('heading', { name: '1～20人逐档盈亏' })).toBeVisible();
 
     await page.getByLabel('最大可售人数').fill('16');
-    await expect(page.getByText('计算范围：1～16人')).toBeVisible();
+    await expect(page.getByText('16 最大可售')).toBeVisible();
     await expect(page.getByRole('heading', { name: '1～16人逐档盈亏' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '第4区｜平台与币种报价' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '不同渠道对应卖价' })).toBeVisible();
   } finally {
     if (app) await closeElectronApp(app).catch(() => undefined);
     await rm(userDataDirectory, {

@@ -67,3 +67,64 @@ The final browser measurement shows all four visible control frames at exactly 2
 - [x] Browser console contains no warnings or errors.
 
 final result: passed
+
+# Workbench V2 Responsive Layout QA
+
+## Acceptance scope
+
+- Google Chrome 100% was used for user-facing visual feedback review and passed.
+- Google Chrome 125% and 150% were not executed and are not recorded as passing.
+- The user confirmed that the final deliverable is the local Windows Electron application
+  and explicitly authorized removing Chrome 125%/150% zoom checks from the release gate.
+- The release acceptance baseline is Electron at 1280×720, 1600×900, and 1920×1080,
+  followed by Windows local-application acceptance.
+- This is a user-authorized acceptance adjustment, not a missing test.
+
+## Evidence
+
+- `artifacts/design-qa/workbench-v2-1280x720.png`
+- `artifacts/design-qa/workbench-v2-1600.png`
+- `artifacts/design-qa/workbench-v2-1920.png`
+- `artifacts/design-qa/workbench-v2-chrome-2048x921.png`
+- `artifacts/design-qa/workbench-v2-chrome-profit-panels.png`
+
+No Chrome 125% or 150% screenshot was created.
+
+## Final measurements
+
+| Surface | Result |
+| --- | --- |
+| Electron document horizontal overflow | 0px at all three viewports |
+| Electron minimum visible font size | 12px at all three viewports |
+| Cost-card right-edge difference | 23px at all three viewports |
+| Trend client / scroll width | 287/287, 363/363, 478/478 |
+| Trend values outside visible region | 0 at all three viewports |
+| Tier-table inner-bottom gap | 1px at 1600×900 and 1920×1080 |
+| Left/right result-panel bottom difference | 0px |
+| Chrome 100% trend client / scroll width | 348/348 |
+| Chrome 100% document horizontal overflow | 0px |
+| Chrome 100% minimum visible font size | 12px |
+
+## User visual findings
+
+### Finding 1: KPI area did not match the approved visual
+
+- RED: four KPIs rendered as unstyled vertical text with transparent backgrounds.
+- GREEN: a 2×2 light-gray card grid, 12px labels, 19px values, and a 13px gap
+  before the trend.
+
+### Finding 2: trend values clipped and tier table left bottom whitespace
+
+- RED trend widths: 287/386 at 1280px and 363/386 at 1600px.
+- GREEN trend widths: 287/287, 363/363, and 478/478 with no clipped values.
+- RED tier-table inner-bottom gap: 143.3046875px at 1600px and 1920px.
+- GREEN tier-table inner-bottom gap: 1px at both wide viewports.
+
+## Verification
+
+- Focused Electron build and E2E: `core-workbench.spec.ts` and
+  `workbench-layout.spec.ts`.
+- Full project check: 31 test files and 310 tests.
+- Detailed RED/GREEN history: `.superpowers/sdd/2026-07-29-tour-pricing-workbench-v2-layout/task-6-report.md`.
+
+final result: passed under the user-authorized Electron release acceptance scope
