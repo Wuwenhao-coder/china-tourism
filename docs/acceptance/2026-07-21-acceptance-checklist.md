@@ -70,3 +70,57 @@ Windows 下 `npm.cmd check` 会被 npm 解析为未知命令；按 `package.json
 - 该策略拒绝不同于可选择“仍要运行”的 SmartScreen 信誉提示；在此设备上没有用户级绕过路径，应停止重试并联系 IT 或发布负责人提供组织信任的签名产物。
 - 未尝试关闭 Smart App Control、修改企业策略或安装自签根证书。
 - 发布前建议：使用组织信任的 Windows 代码签名证书签名，然后在不强制拦截该签名的普通 Windows 验收机上补做 NSIS 安装→启动→卸载。
+
+## 2026-07-29 核价工作台 V2 布局验收补充
+
+### 范围与发布口径
+
+- Workbench V2 实现范围：`c9e0f8b..b62b74f`；本轮验收时实现 HEAD 为 `b62b74f`。该范围是计划提交后的 8 个实际实现/审查修复提交。
+- `git status --short` 初始无输出；`git diff --stat HEAD~6..HEAD` 仅包含 Workbench V2 组件、样式、组件/Electron 测试、`design-qa.md` 和五张验收截图；`git diff --check` 退出码 0。
+- 已复核 `package.json`，应用版本保持 `0.1.0`；没有数据库 schema、定价公式、导入/导出、备份或发布版本改动。
+- 用户已明确最终交付物为 Windows 本地 Electron 软件。Google Chrome 100% 用于视觉反馈核对；Chrome 125% 和 150% **未执行、不标记为通过，也不再作为发布门槛**。本轮没有生成这两个缩放比例的截图。
+
+### 自动化门槛
+
+| 命令 | 退出码 | 真实结果 |
+|---|---:|---|
+| `npm.cmd run check` | 0 | TypeScript project build 通过；Vitest `31 passed (31)` 个测试文件、`310 passed (310)` 项测试 |
+| `npm.cmd run build` | 0 | renderer 139 modules、Electron main 5 modules、preload 2 modules 构建成功；仅保留既有的大 chunk 提示 |
+| `npx.cmd playwright test` | 0 | 完整 Electron/文件工作流 `5 passed`，包括核心核价、导出文件、Portable 独立启动与持久化、版本交换、三视口布局 |
+| `npx.cmd playwright test tests/e2e/packaged-app.spec.ts` | 0 | 在重新打包后复验 fresh Portable，独立启动、重启与本地数据持久化 `1 passed` |
+| `npm.cmd run dist:win` | 0 | 首次在受限网络内因缺失 Electron 缓存失败；按权限规范允许下载后，用同一命令成功生成 x64 Setup、Portable 和 `win-unpacked` |
+| `powershell -ExecutionPolicy Bypass -File scripts/verify-package.ps1` | 0 | 输出 `Verified 旅游商品核价工具-Setup-0.1.0.exe and 旅游商品核价工具-Portable-0.1.0.exe` |
+
+### V2 页面与视觉证据
+
+- 两阶段工作台保持全部既有任务：第一阶段集中行程人数和成本项目；第二阶段包含定价方式、渠道卖价、关键盈亏/趋势和 1～N 人逐档结果。
+- 第二阶段联动已经由组件测试和 Electron 流程共同覆盖：季节与定价输入会联动渠道报价、利润指标、利润趋势和逐档结果；多平台/单平台、当前季节/三季对比可切换。
+- 宽屏 Chrome/Electron 中成本表达到内容区右缘；三视口实测右缘差均为 23px。1280px 时表内横向滚动，1600px 与 1920px 时完整展开。
+- Electron 1280×720、1600×900、1920×1080 的 computed visible-font audit 均未发现小于 12px 的可见文字；页面整体横向溢出均为 0。
+- USD、JPY、KRW 代码保持可见，并使用 `is-usd`、`is-jpy`、`is-krw` 三种不同背景；CNY 使用中性色。
+- Google Chrome 100%（2048×921 CSS px）实测页面横向溢出 0、成本区右缘差 23px、最小可见字号 12px、渠道卡等高、利润区位于逐档区左侧，console warning/error 为空。
+- 五张截图：
+  - `artifacts/design-qa/workbench-v2-1280x720.png`
+  - `artifacts/design-qa/workbench-v2-1600.png`
+  - `artifacts/design-qa/workbench-v2-1920.png`
+  - `artifacts/design-qa/workbench-v2-chrome-2048x921.png`
+  - `artifacts/design-qa/workbench-v2-chrome-profit-panels.png`
+
+### Windows 产物与 `app.asar`
+
+| 产物 | 生成时间（Asia/Shanghai） | 字节数 | SHA-256 | Authenticode |
+|---|---|---:|---|---|
+| `旅游商品核价工具-Setup-0.1.0.exe` | 2026-07-29 19:07:04.860 +08:00 | 105,810,913 | `136314F6B2FAAE05F0DFFD30F23E3FB4228E38AE6C7BBC84BCF074089CBACF9B` | `NotSigned` |
+| `旅游商品核价工具-Portable-0.1.0.exe` | 2026-07-29 19:07:08.817 +08:00 | 105,581,101 | `811650B9282BD2F3943945734E46CCC0CD7644603172815142BA028D2BDCEA99` | `NotSigned` |
+| `release/win-unpacked/resources/app.asar` | 2026-07-29 19:06:40.616 +08:00 | 43,474,416 | `F8673D6F09027302E0E67C9ED2AA4E34DA2A0820141D7FC68D8E5B9E91F53C21` | 不适用 |
+
+直接读取 fresh `app.asar`，共列出 2,786 个归档条目；确认包含 `package.json`、`dist-electron/main.js`、`dist-electron/index.js`、`dist/assets/index-CVXDYQGr.js` 和 `dist/assets/index-Mbn_fP3k.css`。压缩后的 renderer 中实际找到 `报价联动`、`不同渠道对应卖价`、`关键盈亏与趋势`、`逐档盈亏`、USD、JPY、KRW；CSS 中实际找到 `.pricing-channel-row`、`.profit-metrics`、`.profit-trend-item`、`.tier-result-panel`、`.currency-chip.is-usd`、`.currency-chip.is-jpy`、`.currency-chip.is-krw`。因此本轮包校验不以 EXE 存在作为完成证据。
+
+### fresh Portable 普通启动与 Code Integrity
+
+- fresh Portable 普通启动验收没有关闭或修改 Smart App Control、App Control、Code Integrity 或其他 Windows 安全策略，也没有使用 `--no-sandbox`。
+- 受限进程环境内的首次探测因测试进程清理权限不足在 90 秒超时；该次结果不作为通过证据。随后按权限规范在受限沙箱外运行同一普通启动探测，`1 passed (5.3s)`。
+- 实际页面 URL 为 Portable 解包目录中的 `file:///.../resources/app.asar/dist/index.html`；实测 `workbench-stage=2`，并看到 `报价联动中心`、`定价方式`、`不同渠道对应卖价`、`关键盈亏与趋势`、`1～20人逐档盈亏`，对应 V2 的五个关键布局区域全部存在。
+- 2026-07-29 18:58:42 至 19:13:43（Asia/Shanghai）查询 `Microsoft-Windows-CodeIntegrity/Operational` 的 3033/3077 事件为 0；因此新包本轮**没有被 Code Integrity 拦截**。这不会覆盖或改写 2026-07-26 已记录的历史 3077/3033 证据。
+- 新产物仍为未签名文件。当前本机启动通过不等于其他企业设备一定允许未签名载荷；对外或跨组织分发仍应使用组织信任的 Windows 代码签名，并在目标策略设备补做安装/启动/卸载验收。
+- 本轮结束后已确认无 `旅游商品核价工具` 或 `electron` 验收残留进程，失败探测遗留的临时用户数据目录也已清理。
