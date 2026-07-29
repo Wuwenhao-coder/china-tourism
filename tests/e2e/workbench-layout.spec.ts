@@ -73,6 +73,49 @@ test('workbench remains readable and uses the two-stage responsive layout', asyn
       expect(profitScroll.scrollHeight).toBeGreaterThan(profitScroll.clientHeight);
       expect(profitScroll.overflowY).toBe('auto');
 
+      const deterministicLongTrendValue = page
+        .locator('.profit-overview .trend-value')
+        .filter({ hasText: /^亏 ¥5,625,000$/ });
+      await expect(
+        deterministicLongTrendValue,
+        `${viewport.width}px should render the deterministic long non-zero trend value`
+      ).toHaveCount(1);
+      const longTrendValueLayout = await deterministicLongTrendValue.evaluate((element) => {
+        const valueBounds = element.getBoundingClientRect();
+        const trend = element.closest('.profit-trend');
+        const trendBounds = trend?.getBoundingClientRect();
+        return {
+          text: element.textContent?.trim(),
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          clientHeight: element.clientHeight,
+          scrollHeight: element.scrollHeight,
+          left: valueBounds.left,
+          right: valueBounds.right,
+          top: valueBounds.top,
+          bottom: valueBounds.bottom,
+          visibleLeft: trendBounds?.left ?? null,
+          visibleRight: trend ? (trendBounds?.left ?? 0) + trend.clientWidth : null,
+          visibleTop: trendBounds?.top ?? null,
+          visibleBottom: trend ? (trendBounds?.top ?? 0) + trend.clientHeight : null
+        };
+      });
+      console.log('[workbench-long-trend]', JSON.stringify({
+        viewport: viewport.width,
+        ...longTrendValueLayout
+      }));
+      expect(longTrendValueLayout.text).toBe('亏 ¥5,625,000');
+      expect(longTrendValueLayout.scrollWidth).toBeLessThanOrEqual(longTrendValueLayout.clientWidth + 1);
+      expect(longTrendValueLayout.scrollHeight).toBeLessThanOrEqual(longTrendValueLayout.clientHeight + 1);
+      expect(longTrendValueLayout.visibleLeft).not.toBeNull();
+      expect(longTrendValueLayout.visibleRight).not.toBeNull();
+      expect(longTrendValueLayout.visibleTop).not.toBeNull();
+      expect(longTrendValueLayout.visibleBottom).not.toBeNull();
+      expect(longTrendValueLayout.left).toBeGreaterThanOrEqual(longTrendValueLayout.visibleLeft!);
+      expect(longTrendValueLayout.right).toBeLessThanOrEqual(longTrendValueLayout.visibleRight!);
+      expect(longTrendValueLayout.top).toBeGreaterThanOrEqual(longTrendValueLayout.visibleTop!);
+      expect(longTrendValueLayout.bottom).toBeLessThanOrEqual(longTrendValueLayout.visibleBottom!);
+
       const trendHorizontalLayout = await page.locator('.profit-overview .profit-trend').evaluate((element) => {
         const bounds = element.getBoundingClientRect();
         const visibleRight = bounds.left + element.clientWidth - 8;
@@ -136,6 +179,18 @@ test('workbench remains readable and uses the two-stage responsive layout', asyn
         expect(rowBounds.pricing!.x + rowBounds.pricing!.width).toBeLessThanOrEqual(rowBounds.channel!.x);
         expect(rowBounds.profit!.x).toBeLessThan(rowBounds.tiers!.x);
         expect(rowBounds.profit!.x + rowBounds.profit!.width).toBeLessThanOrEqual(rowBounds.tiers!.x);
+        const topPanelHeightDifference = Math.abs(rowBounds.pricing!.height - rowBounds.channel!.height);
+        const topPanelBottomDifference = Math.abs(
+          (rowBounds.pricing!.y + rowBounds.pricing!.height) -
+          (rowBounds.channel!.y + rowBounds.channel!.height)
+        );
+        console.log('[workbench-top-panel-alignment]', JSON.stringify({
+          viewport: viewport.width,
+          heightDifference: topPanelHeightDifference,
+          bottomDifference: topPanelBottomDifference
+        }));
+        expect(topPanelHeightDifference).toBeLessThanOrEqual(2);
+        expect(topPanelBottomDifference).toBeLessThanOrEqual(2);
         expect(Math.abs(
           (rowBounds.profit!.y + rowBounds.profit!.height) -
           (rowBounds.tiers!.y + rowBounds.tiers!.height)
@@ -221,6 +276,7 @@ async function configureWorkbench(page: Page): Promise<void> {
   await page.getByLabel('最大可售人数').fill('43');
   await page.getByLabel('定价基准人数').selectOption('20');
   await page.getByRole('button', { name: '旺季', exact: true }).click();
+  await page.getByLabel('车辆费旺季单价').fill('6000000');
   await page.getByRole('radio', { name: '按成本加价' }).check();
   await page.getByLabel('成本加价率（%）').fill('25');
   await page.getByRole('button', { name: '多平台' }).click();

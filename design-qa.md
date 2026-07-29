@@ -1,84 +1,24 @@
-# Capacity Row and Gala Brand Design QA
+# Workbench V2 Responsive Layout Design QA
 
-## Evidence
+## Current result
 
-- Source visual truth: `artifacts/design-qa/source-capacity-row.png`
-  - Original user attachment: `C:\Users\20050\AppData\Local\Temp\codex-clipboard-d7203c39-ab69-47ab-bfd6-4a2fb48fc5b2.png`
-  - Pixel dimensions: 2048 × 1151
-- Final implementation: `artifacts/design-qa/capacity-row-desktop.png`
-  - Browser viewport: 2048 × 1152 CSS px
-  - Pixel dimensions: 2048 × 1152
-  - Device pixel ratio: 1
-- Responsive evidence: `artifacts/design-qa/capacity-row-narrow.png`
-  - Browser viewport: 680 × 900 CSS px
-  - Pixel dimensions: 680 × 900
-  - Device pixel ratio: 1
-- Combined comparison: `artifacts/design-qa/capacity-row-comparison.png`
-- State: 核价工作台；车型核载人数 45；最大可售人数 43；定价基准人数 20。
+Workbench V2 is the current QA subject. The responsive Electron matrix passes at
+1280×720, 1600×900, and 1920×1080 with a real non-zero cost entered through the UI.
+Google Chrome 100% was used for user-facing visual feedback review and passed.
 
-## Full-view comparison
+Chrome 125% and 150% were not executed and are not recorded as passing. The user
+confirmed that the final deliverable is the local Windows Electron application and
+explicitly authorized removing those browser zoom checks from the release gate. The
+release acceptance baseline is the three Electron viewports below plus subsequent
+Windows local-application acceptance.
 
-The source screenshot captures the main content canvas without the application sidebar, while the implementation screenshot includes the existing sidebar. The comparison therefore uses the “行程与人数” card as the normalized visual truth for spacing and control alignment, and separately verifies the requested sidebar wordmark in the live implementation.
+## Approved visual source
 
-The final browser measurement shows all four visible control frames at exactly 271.5 × 40 CSS px with the same top position, `y = 260.6875`. The maximum-sellable composite frame contains both the value and `计算范围：1～43人`, with the range aligned to the right.
+`E:\codex项目\入境游\.superpowers\brainstorm\100-1785310937\content\workbench-final-readable-v7.html`
 
-## Focused-region comparison
-
-- The four controls share one baseline, height, width, border color, radius, and background treatment.
-- “计算范围：1～43人” no longer creates a second line below the third field on desktop.
-- The sidebar wordmark reads “Gala”; “入境游核价” is unchanged.
-- At 680 px viewport width, the calculation range moves below the number inside the composite frame instead of overlapping or clipping.
-- The application intentionally retains its pre-existing `body { min-width: 1024px; }` desktop canvas; the target capacity control itself remains contained and responsive inside that canvas.
-
-## Required fidelity surfaces
-
-- Fonts and typography: Existing font family, weights, sizes, line heights, and letter spacing are preserved. “Gala” inherits the established wordmark styling.
-- Spacing and layout rhythm: Four control frames are equal at 271.5 × 40 CSS px and share the same vertical coordinates. The range uses a 10 px internal gap.
-- Colors and visual tokens: Existing border `#cad4e2`, focus `#238b76`, help-text color, white field background, and focus ring are reused.
-- Image and asset quality: This screen contains no new raster, illustration, logo image, or icon asset. No placeholder or code-drawn asset was introduced.
-- Copy and content: “乐达” is replaced by “Gala”; “入境游核价” and all pricing copy remain unchanged. Dynamic range text still reflects the maximum-sellable value.
-- Interaction and accessibility: Existing accessible labels remain intact. Changing capacity to 45 updates maximum sellable to 43 and the range to `1～43人`. Browser console check returned no warnings or errors.
-
-## Comparison history
-
-### Iteration 1
-
-- Finding: P2 — the four controls shared a baseline, but the third input border was only 156.38 px wide because the range text consumed part of its grid track.
-- Evidence: `artifacts/design-qa/capacity-row-desktop-before.png`.
-- Fix: Promoted `.capacity-control-row` to the visible bordered control frame and removed the nested input border, preserving an equal outer width while keeping the help text on the right.
-
-### Iteration 2
-
-- Post-fix evidence: `artifacts/design-qa/capacity-row-desktop.png`.
-- Result: All four visible frames measure 271.5 × 40 CSS px at the same coordinates. No actionable P0, P1, or P2 issue remains in the requested scope.
-
-## Findings
-
-- No remaining P0, P1, or P2 findings.
-- No P3 follow-up is required for the requested adjustment.
-
-## Implementation checklist
-
-- [x] Four visible control frames aligned and equal on desktop.
-- [x] Calculation range moved to the right side of maximum sellable.
-- [x] Range remains dynamic and accessible.
-- [x] Narrow layout places the range below the input without overlap.
-- [x] “乐达” replaced by “Gala”.
-- [x] Browser console contains no warnings or errors.
-
-final result: passed
-
-# Workbench V2 Responsive Layout QA
-
-## Acceptance scope
-
-- Google Chrome 100% was used for user-facing visual feedback review and passed.
-- Google Chrome 125% and 150% were not executed and are not recorded as passing.
-- The user confirmed that the final deliverable is the local Windows Electron application
-  and explicitly authorized removing Chrome 125%/150% zoom checks from the release gate.
-- The release acceptance baseline is Electron at 1280×720, 1600×900, and 1920×1080,
-  followed by Windows local-application acceptance.
-- This is a user-authorized acceptance adjustment, not a missing test.
+This approved source defines the intended visual hierarchy and two-screen layout.
+The live Electron application, rather than the standalone visual source, is the
+release surface used for the measurements and screenshots below.
 
 ## Evidence
 
@@ -90,41 +30,145 @@ final result: passed
 
 No Chrome 125% or 150% screenshot was created.
 
-## Final measurements
+## Electron release matrix
 
-| Surface | Result |
-| --- | --- |
-| Electron document horizontal overflow | 0px at all three viewports |
-| Electron minimum visible font size | 12px at all three viewports |
-| Cost-card right-edge difference | 23px at all three viewports |
-| Trend client / scroll width | 287/287, 363/363, 478/478 |
-| Trend values outside visible region | 0 at all three viewports |
-| Tier-table inner-bottom gap | 1px at 1600×900 and 1920×1080 |
-| Left/right result-panel bottom difference | 0px |
-| Chrome 100% trend client / scroll width | 348/348 |
-| Chrome 100% document horizontal overflow | 0px |
-| Chrome 100% minimum visible font size | 12px |
+The Electron test uses the real page controls to set capacity 45, maximum sellable
+43, benchmark 20, peak season, 25% markup, multi-platform/current-season view, and
+`车辆费旺季单价=6000000`. It does not write directly to IndexedDB or change production
+defaults. This produces the deterministic long trend value `亏 ¥5,625,000`.
 
-## User visual findings
+| Viewport | Document overflow | Cost right-edge difference | Minimum font | Cost table client/scroll | Trend client/scroll | Tier table client/scroll |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1280×720 | 0px | 23px | 12px | 882/1180 | 287/287 | 666/2344 |
+| 1600×900 | 0px | 23px | 12px | 1188/1188 | 363/363 | 702/1719 |
+| 1920×1080 | 0px | 23px | 12px | 1508/1508 | 478/478 | 702/1719 |
 
-### Finding 1: KPI area did not match the approved visual
+At every viewport, the exact long value is present once, its own content does not
+overflow, its left and right bounds remain inside the trend viewport, and the trend
+container has no horizontal overflow.
 
-- RED: four KPIs rendered as unstyled vertical text with transparent backgrounds.
-- GREEN: a 2×2 light-gray card grid, 12px labels, 19px values, and a 13px gap
+At 1600×900 and 1920×1080:
+
+- `.pricing-control-panel` and `.channel-quotes` have equal heights;
+- their height difference is 0px and bottom-edge difference is 0px;
+- `.profit-overview` remains left of `.tier-result-panel`;
+- the profit/tier bottom-edge difference is 0px;
+- the tier-table inner-bottom gap is 1px.
+
+## Google Chrome 100% feedback review
+
+The real Chrome page was reviewed with capacity 45, maximum sellable 43, benchmark
+20, peak season, 25% markup, multi-platform/current-season view, and
+`车辆费旺季单价=6000`.
+
+Confirmed values:
+
+- platform-before-fee net unit quote: `¥375`;
+- first break-even: `16人`;
+- benchmark profit: `¥1,500`;
+- full-load headcount/profit: `43人` / `¥10,125`.
+
+Measurements:
+
+| Check | Result |
+| --- | ---: |
+| Document horizontal overflow | 0px |
+| Minimum visible font size | 12px |
+| Trend client/scroll width | 348/348 |
+| Trend values outside visible region | 0 |
+| Tier-table inner-bottom gap | 1px |
+| Profit/tier bottom difference | 0px |
+| Pricing/channel height difference | 0px |
+
+The browser-only database initially showed zero results because its default cost
+prices are zero and no vehicle is preselected. Entering a non-zero peak vehicle cost
+through the UI produced the confirmed values above; this was a test-data state, not
+a pricing-formula defect.
+
+## User visual feedback rounds
+
+### Round 1: KPI area did not match the approved visual
+
+- RED: four KPI values rendered as unstyled vertical text with transparent
+  backgrounds.
+- GREEN: a 2×2 light-gray card grid with 12px labels, 19px values, and a 13px gap
   before the trend.
+- Wide-view measurements: height 142px; two columns at both 1600 and 1920; all four
+  card backgrounds are `rgb(245, 248, 250)`.
 
-### Finding 2: trend values clipped and tier table left bottom whitespace
+### Round 2: trend values clipped and the tier table left bottom whitespace
 
-- RED trend widths: 287/386 at 1280px and 363/386 at 1600px.
-- GREEN trend widths: 287/287, 363/363, and 478/478 with no clipped values.
-- RED tier-table inner-bottom gap: 143.3046875px at 1600px and 1920px.
+- RED trend widths: 287/386 at 1280 and 363/386 at 1600.
+- GREEN trend widths: 287/287, 363/363, and 478/478; no trend value crosses the
+  visible right boundary.
+- RED tier-table inner-bottom gap: 143.3046875px at 1600 and 1920.
 - GREEN tier-table inner-bottom gap: 1px at both wide viewports.
+
+## Currency presentation
+
+The channel cards visibly show `CNY`, `USD`, `JPY`, and `KRW`.
+
+| Visible code | Presentation class | Background |
+| --- | --- | --- |
+| CNY | `.channel-cny-price` | primary CNY quote |
+| USD | `.currency-chip.is-usd` | `#eaf4ff` |
+| JPY | `.currency-chip.is-jpy` | `#fff3df` |
+| KRW | `.currency-chip.is-krw` | `#f2edff` |
+| Other enabled code | `.currency-chip.is-neutral` | `#f2f5f8` |
+
+The tone mapping is based on normalized uppercase currency codes; an unknown enabled
+code uses the neutral class instead of borrowing a known currency color.
+
+## Console and runtime results
+
+- Electron development mode: only the existing
+  `Electron Security Warning (Insecure Content-Security-Policy)` was observed. The
+  warning itself states that it does not appear in the packaged application.
+- Electron: no other console warning, error, or page error.
+- Google Chrome 100%: `warnings/errors=[]`.
+- The browser preview tab was closed after review. Chrome was confirmed at native
+  100% (`DPR=2`, `1560×871`, `visualViewport.scale=1`) before closing.
+- Preview PIDs 41316 and 41500 were stopped; port 4173 no longer listened and the
+  final HTTP check returned connection refused.
 
 ## Verification
 
-- Focused Electron build and E2E: `core-workbench.spec.ts` and
+- TDD RED: before adding non-zero UI test setup, the Electron matrix failed at
+  1280 because `亏 ¥5,625,000` was absent (`expected 1, received 0`).
+- TDD GREEN: entering the peak vehicle cost through the accessible UI made the
+  long-value and alignment assertions pass at all three viewports.
+- Focused build and E2E: `core-workbench.spec.ts` and
   `workbench-layout.spec.ts`.
 - Full project check: 31 test files and 310 tests.
-- Detailed RED/GREEN history: `.superpowers/sdd/2026-07-29-tour-pricing-workbench-v2-layout/task-6-report.md`.
+- Detailed RED/GREEN history:
+  `.superpowers/sdd/2026-07-29-tour-pricing-workbench-v2-layout/task-6-report.md`.
 
-final result: passed under the user-authorized Electron release acceptance scope
+Current result: passed under the user-authorized Electron release acceptance scope.
+
+## Previous capacity-row baseline (2026-07-28)
+
+This section is retained only as historical evidence for the earlier capacity-row
+adjustment. It is not the current Workbench V2 final result.
+
+Historical evidence:
+
+- source visual truth: `artifacts/design-qa/source-capacity-row.png`;
+- original attachment:
+  `C:\Users\20050\AppData\Local\Temp\codex-clipboard-d7203c39-ab69-47ab-bfd6-4a2fb48fc5b2.png`;
+- desktop implementation: `artifacts/design-qa/capacity-row-desktop.png`;
+- narrow evidence: `artifacts/design-qa/capacity-row-narrow.png`;
+- combined comparison: `artifacts/design-qa/capacity-row-comparison.png`;
+- pre-fix iteration: `artifacts/design-qa/capacity-row-desktop-before.png`.
+
+Historical measurements and findings:
+
+- the four desktop control frames measured 271.5×40 CSS px at `y=260.6875`;
+- the source screenshot excluded the application sidebar, so the
+  `行程与人数` card was the normalized comparison region;
+- the maximum-sellable range moved into the right side of the composite frame;
+- at 680px the range moved below the number without overlap;
+- the sidebar wordmark was changed to `Gala` while `入境游核价` remained;
+- Iteration 1 found the nested third input border was only 156.38px wide;
+- Iteration 2 promoted the outer capacity control to the equal-width visible frame;
+- at the time of that historical review, no P0/P1/P2 issue remained in its limited
+  scope.
