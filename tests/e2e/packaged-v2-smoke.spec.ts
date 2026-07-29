@@ -33,6 +33,16 @@ test.describe('ordinary fresh Portable V2 smoke probe', () => {
 
     try {
       session = await launchPortable(userDataDirectory);
+      const consoleProblems: string[] = [];
+      session.page.on('console', (message) => {
+        if (message.type() === 'warning' || message.type() === 'error') {
+          consoleProblems.push(`${message.type()}: ${message.text()}`);
+        }
+      });
+      session.page.on('pageerror', (error) => consoleProblems.push(`pageerror: ${error.message}`));
+      await session.page.reload();
+      await session.page.waitForLoadState('domcontentloaded');
+
       expect(session.process.spawnargs).not.toContain('--no-sandbox');
       await expect(session.page).toHaveURL(/^file:\/\/\/.*\/resources\/app\.asar\/dist\/index\.html$/);
 
@@ -61,8 +71,10 @@ test.describe('ordinary fresh Portable V2 smoke probe', () => {
       console.log('[packaged-v2-smoke]', JSON.stringify({
         executable: portableExecutable,
         launchArguments: session.process.spawnargs.slice(1),
+        consoleProblems,
         ...evidence
       }));
+      expect(consoleProblems).toEqual([]);
     } finally {
       if (session) await stopPortable(session);
       await rm(userDataDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });

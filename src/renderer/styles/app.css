@@ -186,6 +186,18 @@ td input, td select { min-width: 110px; }
 .tier-result-panel .tier-results { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .tier-result-panel .table-scroll { flex: 1; min-height: 0; max-height: none; overflow: auto; scrollbar-gutter: stable; }
 .tier-result-panel .table-scroll th { position: sticky; z-index: 1; top: 0; }
+.tier-results table { table-layout: fixed; }
+.tier-results th,
+.tier-results td { padding: 8px 2px; overflow-wrap: anywhere; }
+.tier-results th:nth-child(1) { width: 8%; }
+.tier-results th:nth-child(2) { width: 18%; }
+.tier-results th:nth-child(3) { width: 17%; }
+.tier-results th:nth-child(4) { width: 18%; }
+.tier-results th:nth-child(5) { width: 19%; }
+.tier-results th:nth-child(6) { width: 9%; }
+.tier-results th:nth-child(7) { width: 11%; }
+.tier-results .profit-state { gap: 3px; }
+.tier-results .row-markers span { padding: 3px; line-height: 1.25; }
 .tier-results tr.loss td { background: #fff8f8; }
 .tier-results tr.break-even td:first-child { border-left: 4px solid #20816d; }
 .tier-results tr.benchmark td { border-top: 2px dashed #5c6e8b; }

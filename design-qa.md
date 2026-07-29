@@ -37,11 +37,11 @@ The Electron test uses the real page controls to set capacity 45, maximum sellab
 `车辆费旺季单价=6000000`. It does not write directly to IndexedDB or change production
 defaults. This produces the deterministic long trend value `亏 ¥5,625,000`.
 
-| Viewport | Document overflow | Cost right-edge difference | Minimum font | Cost table client/scroll | Trend client/scroll | Tier table client/scroll |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1280×720 | 0px | 23px | 12px | 882/1180 | 287/287 | 666/2344 |
-| 1600×900 | 0px | 23px | 12px | 1188/1188 | 363/363 | 702/1719 |
-| 1920×1080 | 0px | 23px | 12px | 1508/1508 | 478/478 | 702/1719 |
+| Viewport | Document overflow | Cost right-edge difference | Minimum font | Cost table client/scroll | Trend client/scroll | Tier width client/scroll | Tier height client/scroll |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1280×720 | 0px | 23px | 12px | 882/1180 | 287/287 | 462/462 | 681/1846 |
+| 1600×900 | 0px | 23px | 12px | 1188/1188 | 363/363 | 692/692 | 702/1537 |
+| 1920×1080 | 0px | 23px | 12px | 1508/1508 | 478/478 | 897/897 | 702/1537 |
 
 At every viewport, the exact long value is present once, its own content does not
 overflow, its left and right bounds remain inside the trend viewport, and the trend
@@ -104,6 +104,15 @@ a pricing-formula defect.
 - RED tier-table inner-bottom gap: 143.3046875px at 1600 and 1920.
 - GREEN tier-table inner-bottom gap: 1px at both wide viewports.
 
+### Round 3: 1280 tier-table marker column clipped
+
+- RED: tier table width was `client=462 / scroll=524`; the rightmost marker column
+  required horizontal scrolling and could be clipped.
+- GREEN: fixed-layout responsive columns and compact cell/badge spacing produce
+  `462/462`, `692/692`, and `897/897` at the three Electron viewports.
+- The 1280 evidence retains 12px text, readable long currency values, status labels,
+  and the rightmost `保本点`/`基准档`/`满载档` markers without horizontal scrolling.
+
 ## Currency presentation
 
 The channel cards visibly show `CNY`, `USD`, `JPY`, and `KRW`.
@@ -121,10 +130,13 @@ code uses the neutral class instead of borrowing a known currency color.
 
 ## Console and runtime results
 
-- Electron development mode: only the existing
-  `Electron Security Warning (Insecure Content-Security-Policy)` was observed. The
-  warning itself states that it does not appear in the packaged application.
-- Electron: no other console warning, error, or page error.
+- Renderer `index.html` now declares a production-compatible CSP with
+  `script-src 'self'` and no `unsafe-eval`; it permits the Vite development
+  websocket/connect path, packaged `file://` self resources, data/blob images and
+  fonts, blob workers, and required inline styles.
+- Electron: `warnings/errors/pageerrors=[]`; the previous
+  `Electron Security Warning (Insecure Content-Security-Policy)` is no longer
+  whitelisted and is absent.
 - Google Chrome 100%: `warnings/errors=[]`.
 - The browser preview tab was closed after review. Chrome was confirmed at native
   100% (`DPR=2`, `1560×871`, `visualViewport.scale=1`) before closing.

@@ -135,10 +135,15 @@ test('workbench remains readable and uses the two-stage responsive layout', asyn
       expect.soft(trendHorizontalLayout.overflowingValues).toEqual([]);
 
       const tierScroll = await page.locator('.tier-result-panel .table-scroll').evaluate((element) => ({
+        clientWidth: element.clientWidth,
+        scrollWidth: element.scrollWidth,
         clientHeight: element.clientHeight,
         scrollHeight: element.scrollHeight,
+        overflowX: getComputedStyle(element).overflowX,
         overflowY: getComputedStyle(element).overflowY
       }));
+      console.log('[workbench-tier-fit]', JSON.stringify({ viewport: viewport.width, ...tierScroll }));
+      expect.soft(tierScroll.scrollWidth).toBeLessThanOrEqual(tierScroll.clientWidth + 1);
       expect(tierScroll.scrollHeight).toBeGreaterThan(tierScroll.clientHeight);
       expect(tierScroll.overflowY).toBe('auto');
 
@@ -257,7 +262,7 @@ test('workbench remains readable and uses the two-stage responsive layout', asyn
     }
 
     console.log('[workbench-console]', JSON.stringify(consoleProblems));
-    expect(consoleProblems.filter((message) => !isKnownElectronDevelopmentWarning(message))).toEqual([]);
+    expect(consoleProblems).toEqual([]);
   } finally {
     if (app) await closeElectronApp(app).catch(() => undefined);
     await rm(userDataDirectory, {
@@ -304,12 +309,6 @@ async function minimumVisibleFontSize(page: Page): Promise<number> {
       })
       .map((element) => Number.parseFloat(getComputedStyle(element).fontSize))
   ));
-}
-
-function isKnownElectronDevelopmentWarning(message: string): boolean {
-  return message.includes('Electron Security Warning (Insecure Content-Security-Policy)') &&
-    message.includes('This warning will not show up') &&
-    message.includes('once the app is packaged');
 }
 
 async function closeElectronApp(app: ElectronApplication): Promise<void> {

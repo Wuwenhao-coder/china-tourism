@@ -1,8 +1,10 @@
 # 旅游商品核价工具验收记录
 
-- 原验收日期：2026-07-22；最新发布刷新：2026-07-26（源码提交 `46db267`）
+- 原验收日期：2026-07-22；历史发布刷新：2026-07-26（源码提交 `46db267`）；当前执行结论刷新：2026-07-29。
 - 验收版本：0.1.0
-- 结论：最新车型快照审计代码通过 262 项单元/组件检查、生产构建和 3 项源码 Electron 流程，并重新生成、校验了 Setup 与 Portable。当前两份新产物均未签名；本机企业 Code Integrity 3077/3033 明确阻止 Portable 解包载荷启动，因此本轮只确认规格第 1～17 项的源码/文件行为，第 18 项独立普通 Windows 启动不标记为通过。
+- **当前执行结论（2026-07-29）：fresh Portable 已在本机通过普通 Windows 启动。**重新打包后的 Portable 使用隔离 `user-data-dir` 和远程调试端口启动，没有 `--no-sandbox`；`file://.../resources/app.asar/dist/index.html` 正常打开 Workbench V2，并完成关闭与残留进程清理。因此规格第 18 项“没有开发环境时可在普通 Windows 独立启动使用”在 **2026-07-29 本机 fresh 产物**口径下通过。
+- **历史结论（2026-07-26）：Portable 曾被本机企业 Code Integrity 3077/3033 阻止。**下方原 18 项表、旧产物哈希和当日 item 18 阻塞记录均作为历史证据保留，不再代表当前执行结论。
+- 签名与跨设备限制：2026-07-29 fresh Setup/Portable 仍为 `NotSigned`。本机普通启动通过不等于其他企业策略设备一定允许未签名载荷；跨组织分发仍应使用组织信任的 Windows 代码签名，并在目标策略设备补做安装、启动和卸载验收。
 - 单独限制：本机企业级 Smart App Control/Code Integrity 策略禁止启动未签名的 NSIS 安装器，因此“NSIS 实际安装和卸载”专项不标记为通过。拦截发生在安装写入前，未关闭或绕过系统安全策略。
 - 安全提示口径：普通 SmartScreen 信誉提示在确认公司可信来源后可能提供“更多信息→仍要运行”；企业 Code Integrity/组织策略拒绝通常没有该入口，必须停止并联系 IT 或发布负责人，不能关闭或绕过安全控制。
 
@@ -15,7 +17,7 @@
 3. 源端使用本次打包产生的 `win-unpacked` 同一应用载荷，目标端使用正式 Portable 产物；均不依赖开发服务器。
 4. 验收后检查无本工具或 Electron 残留进程，并清理临时配置、导出文件和截图。
 
-## 产物
+## 历史产物（2026-07-26）
 
 | 文件 | 字节数 | SHA-256 | 签名 |
 |---|---:|---|---|
@@ -24,7 +26,11 @@
 
 本版本没有配置付费代码签名证书和自定义图标；打包日志确认使用 Electron 默认图标。README 已明确向同事告知这两点及 SmartScreen 的安全处理原则。
 
-## 18 项规格验收
+## 历史 18 项规格验收基线（2026-07-26）
+
+以下表格保留 2026-07-26 当时的结论。第 18 项“受外部策略阻塞”是历史状态；
+当前 2026-07-29 fresh Portable 的本机普通启动通过结果见本文开头和后续
+“fresh Portable 普通启动与 Code Integrity”章节。
 
 | # | 验收项 | 结果 | 证据 |
 |---:|---|---|---|
@@ -45,7 +51,7 @@
 | 15 | 方案包在另一配置中导入后数据和核价结果一致 | 通过 | `product-version-exchange.spec.ts` 源端/目标端隔离配置导入流程 |
 | 16 | 同编号方案导入不覆盖本机数据 | 通过 | `planPackage.test.ts` “imports as a copy on a code conflict without overwriting…”；`product-version-exchange.spec.ts` |
 | 17 | Excel 可打开，六表完整且与所选版本一致 | 通过 | `export-files.spec.ts` 真实文件写入并用 ExcelJS 重新读取 |
-| 18 | 没有开发环境时可在普通 Windows 独立启动使用 | **本轮受外部策略阻塞** | 新 Portable 探测在窗口启动前退出码 1；同一时刻 Code Integrity 3077/3033 指向该 Portable 解包载荷不满足企业签名级别 |
+| 18 | 没有开发环境时可在普通 Windows 独立启动使用 | **历史状态（2026-07-26）：受外部策略阻塞** | 当日 Portable 探测在窗口启动前退出码 1；同一时刻 Code Integrity 3077/3033 指向该 Portable 解包载荷不满足企业签名级别。当前 2026-07-29 本机 fresh Portable 已通过普通启动 |
 
 ## 自动门槛结果
 
@@ -88,7 +94,7 @@ Windows 下 `npm.cmd check` 会被 npm 解析为未知命令；按 `package.json
 | `npm.cmd run build` | 0 | renderer 139 modules、Electron main 5 modules、preload 2 modules 构建成功；仅保留既有的大 chunk 提示 |
 | `npx.cmd playwright test` | 0 | 完整 Electron/文件工作流 `5 passed, 1 skipped`；默认跳过需要显式 opt-in 的普通 Portable V2 smoke，其他核心核价、导出、Portable 持久化、版本交换和三视口布局均通过 |
 | `npx.cmd playwright test tests/e2e/packaged-app.spec.ts` | 0 | 在重新打包后复验 fresh Portable，独立启动、重启与本地数据持久化 `1 passed` |
-| `$env:RUN_PACKAGED_V2_SMOKE='1'; npx.cmd playwright test packaged-v2-smoke.spec.ts` | 0 | 在受限沙箱外运行 checked-in 普通启动探测，`1 passed (6.8s)`；实际启动参数只有隔离 user-data-dir 和 remote-debugging-port |
+| `$env:RUN_PACKAGED_V2_SMOKE='1'; npx.cmd playwright test packaged-v2-smoke.spec.ts` | 0 | CSP 更新后的 fresh Portable 普通启动探测 `1 passed (6.7s)`；实际启动参数只有隔离 user-data-dir 和 remote-debugging-port，`consoleProblems=[]` |
 | `npm.cmd run dist:win` | 0 | 首次在受限网络内因缺失 Electron 缓存失败；按权限规范允许下载后，用同一命令成功生成 x64 Setup、Portable 和 `win-unpacked` |
 | `powershell -ExecutionPolicy Bypass -File scripts/verify-package.ps1` | 0 | 输出 `Verified 旅游商品核价工具-Setup-0.1.0.exe and 旅游商品核价工具-Portable-0.1.0.exe` |
 
@@ -111,17 +117,17 @@ Windows 下 `npm.cmd check` 会被 npm 解析为未知命令；按 `package.json
 
 | 产物 | 生成时间（Asia/Shanghai） | 字节数 | SHA-256 | Authenticode |
 |---|---|---:|---|---|
-| `旅游商品核价工具-Setup-0.1.0.exe` | 2026-07-29 19:07:04.860 +08:00 | 105,810,913 | `136314F6B2FAAE05F0DFFD30F23E3FB4228E38AE6C7BBC84BCF074089CBACF9B` | `NotSigned` |
-| `旅游商品核价工具-Portable-0.1.0.exe` | 2026-07-29 19:07:08.817 +08:00 | 105,581,101 | `811650B9282BD2F3943945734E46CCC0CD7644603172815142BA028D2BDCEA99` | `NotSigned` |
-| `release/win-unpacked/resources/app.asar` | 2026-07-29 19:06:40.616 +08:00 | 43,474,416 | `F8673D6F09027302E0E67C9ED2AA4E34DA2A0820141D7FC68D8E5B9E91F53C21` | 不适用 |
+| `旅游商品核价工具-Setup-0.1.0.exe` | 2026-07-29 19:48:24.891 +08:00 | 105,811,054 | `F3DA7FFD8CDE316E272949624BD8B5EC53846C92F6FBC1316B53962228063EA1` | `NotSigned` |
+| `旅游商品核价工具-Portable-0.1.0.exe` | 2026-07-29 19:48:28.585 +08:00 | 105,581,246 | `C937734DB123FD226A2CDEB3491A72CFEE4B137B5694736EB60E128BAA519D21` | `NotSigned` |
+| `release/win-unpacked/resources/app.asar` | 2026-07-29 19:48:03.324 +08:00 | 43,475,232 | `A1ACB34959F5B45DDD776F4F0462487205F6F8B562BE26CBB756EB31A1FFE230` | 不适用 |
 
-直接读取 fresh `app.asar`，共列出 2,786 个归档条目；确认包含 `package.json`、`dist-electron/main.js`、`dist-electron/index.js`、`dist/assets/index-CVXDYQGr.js` 和 `dist/assets/index-Mbn_fP3k.css`。压缩后的 renderer 中实际找到 `报价联动`、`不同渠道对应卖价`、`关键盈亏与趋势`、`逐档盈亏`、USD、JPY、KRW；CSS 中实际找到 `.pricing-channel-row`、`.profit-metrics`、`.profit-trend-item`、`.tier-result-panel`、`.currency-chip.is-usd`、`.currency-chip.is-jpy`、`.currency-chip.is-krw`。因此本轮包校验不以 EXE 存在作为完成证据。
+直接读取 fresh `app.asar`，共列出 2,786 个归档条目；确认包含 `package.json`、`dist-electron/main.js`、`dist-electron/index.js`、`dist/assets/index-JJux1YlX.js` 和 `dist/assets/index-hjbSckMG.css`。压缩后的 renderer 中实际找到 `报价联动`、`不同渠道对应卖价`、`关键盈亏与趋势`、`逐档盈亏`、USD、JPY、KRW；CSS 中实际找到 `.pricing-channel-row`、`.profit-metrics`、`.profit-trend-item`、`.tier-result-panel`、`.currency-chip.is-usd`、`.currency-chip.is-jpy`、`.currency-chip.is-krw`。`dist/index.html` 同时包含不使用 `unsafe-eval` 的 Content-Security-Policy。因而本轮包校验不以 EXE 存在作为完成证据。
 
 ### fresh Portable 普通启动与 Code Integrity
 
 - 可复现入口保留在 `tests/e2e/packaged-v2-smoke.spec.ts`。默认 `npx.cmd playwright test` 将它标为 skipped，不启动普通程序；设置 `RUN_PACKAGED_V2_SMOKE=1` 才会运行。
-- 精确复验命令为 `$env:RUN_PACKAGED_V2_SMOKE='1'; npx.cmd playwright test packaged-v2-smoke.spec.ts`。测试代码和输出均审计实际 `spawnargs`，本次只有 `--user-data-dir=...` 与 `--remote-debugging-port=51037`，明确没有 `--no-sandbox`。
-- fresh Portable 普通启动验收没有关闭或修改 Smart App Control、App Control、Code Integrity 或其他 Windows 安全策略。受限沙箱外复验结果为 `1 passed (6.8s)`。
+- 精确复验命令为 `$env:RUN_PACKAGED_V2_SMOKE='1'; npx.cmd playwright test packaged-v2-smoke.spec.ts`。测试代码和输出均审计实际 `spawnargs`，本次只有 `--user-data-dir=...` 与 `--remote-debugging-port=63577`，明确没有 `--no-sandbox`。
+- fresh Portable 普通启动验收没有关闭或修改 Smart App Control、App Control、Code Integrity 或其他 Windows 安全策略。CSP 更新后的受限沙箱外复验结果为 `1 passed (6.7s)`，`consoleProblems=[]`。
 - 实际页面 URL 为 Portable 解包目录中的 `file:///.../resources/app.asar/dist/index.html`；实测 `workbench-stage=2`，且 `.pricing-workspace`、`.pricing-control-panel`、`.channel-quotes`、`.profit-overview`、`.tier-result-panel` 均为 1；页面同时看到 `报价联动中心`、`定价方式`、`不同渠道对应卖价`、`关键盈亏与趋势`、`1～20人逐档盈亏`。
 - 2026-07-29 19:21:13 至 19:31:14（Asia/Shanghai）查询 `Microsoft-Windows-CodeIntegrity/Operational` 的 3033/3077 事件为 0；因此新包本轮**没有被 Code Integrity 拦截**。这不会覆盖或改写 2026-07-26 已记录的历史 3077/3033 证据。
 - 新产物仍为未签名文件。当前本机启动通过不等于其他企业设备一定允许未签名载荷；对外或跨组织分发仍应使用组织信任的 Windows 代码签名，并在目标策略设备补做安装/启动/卸载验收。
