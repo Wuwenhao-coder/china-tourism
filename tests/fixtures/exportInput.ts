@@ -8,6 +8,7 @@ import type { Season } from '../../src/renderer/domain/pricing/types';
 
 const input: PricingInput = {
   capacity: 22,
+  staffingMode: 'driverGuide',
   customMaxSellable: 20,
   vehicleSnapshot: {
     id: 'coach-22',

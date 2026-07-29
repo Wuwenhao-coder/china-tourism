@@ -6,6 +6,7 @@ import {
 
 const baseInput: PricingInput = {
   capacity: 22,
+  staffingMode: 'driverGuide',
   season: 'peak',
   benchmarkPax: 10,
   pricingMode: { kind: 'markup', rate: 0.2 },
@@ -41,6 +42,18 @@ it('prices the approved example and finds eight-person break-even', () => {
 });
 
 describe('pricing modes and effective sellable range', () => {
+  it('generates capacity minus one tiers in driver-only mode', () => {
+    const result = calculatePricing({
+      ...baseInput,
+      capacity: 14,
+      staffingMode: 'driverOnly',
+      benchmarkPax: 10
+    });
+
+    expect(result.maxSellable).toBe(13);
+    expect(result.tiers).toHaveLength(13);
+  });
+
   it('uses the manually selected fixed net unit quote without rounding', () => {
     const result = calculatePricing({
       ...baseInput,

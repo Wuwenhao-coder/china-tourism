@@ -68,6 +68,7 @@ it('requires an explicit second confirmation before permanently deleting a produ
   const product = await productRepository.create({ code: 'DELETE-UI', name: '待永久删除', tags: [] });
   const input = {
     capacity: 12,
+    staffingMode: 'driverGuide' as const,
     customMaxSellable: 10,
     season: 'peak' as const,
     benchmarkPax: 8,
@@ -99,6 +100,7 @@ it('shows status, latest version, vehicle, and updated time on each product card
   const product = await productRepository.create({ code: 'CARD-META', name: '运营信息卡片', tags: [] });
   const input = {
     capacity: 22,
+    staffingMode: 'driverGuide' as const,
     customMaxSellable: 20,
     season: 'peak' as const,
     benchmarkPax: 10,

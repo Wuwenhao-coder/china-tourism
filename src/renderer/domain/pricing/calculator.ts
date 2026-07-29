@@ -2,6 +2,7 @@ import { resolveMaxSellable } from './capacity';
 import { calculateCost } from './costs';
 import type { CostItem, Season } from './types';
 import { isValidPlatformFeeRate } from './platformFee';
+import type { StaffingMode } from './staffing';
 
 export type PricingMode =
   | { kind: 'markup'; rate: number }
@@ -29,6 +30,7 @@ export interface VehicleSnapshot {
 
 export interface PricingInput {
   capacity: number;
+  staffingMode: StaffingMode;
   customMaxSellable?: number;
   vehicleSnapshot?: VehicleSnapshot;
   season: Season;
@@ -66,7 +68,11 @@ export interface PricingResult {
 }
 
 export function calculatePricing(input: PricingInput): PricingResult {
-  const maxSellable = resolveMaxSellable(input.capacity, input.customMaxSellable);
+  const maxSellable = resolveMaxSellable(
+    input.capacity,
+    input.staffingMode,
+    input.customMaxSellable
+  );
 
   if (
     !Number.isInteger(input.benchmarkPax) ||

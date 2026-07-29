@@ -11,6 +11,7 @@ export function migratePricingInput(input: PricingInput): PricingInput {
   }));
   return {
     ...structuredClone(input),
+    staffingMode: input.staffingMode ?? 'driverGuide',
     vehicleSnapshot: input.vehicleSnapshot
       ? structuredClone(input.vehicleSnapshot)
       : deriveLegacyVehicleSnapshot(input),
@@ -20,7 +21,8 @@ export function migratePricingInput(input: PricingInput): PricingInput {
 }
 
 export function migratePricingVersion(version: PricingVersionRecord): PricingVersionRecord {
-  const needsMigration = !version.inputs.vehicleSnapshot ||
+  const needsMigration = !version.inputs.staffingMode ||
+    !version.inputs.vehicleSnapshot ||
     version.inputs.costs.some((cost) => cost.category === undefined || cost.note === undefined) ||
     !currenciesAreCanonical(version.inputs);
   const inputs = migratePricingInput(version.inputs);

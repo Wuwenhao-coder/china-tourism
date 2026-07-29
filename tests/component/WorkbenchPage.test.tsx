@@ -3,7 +3,10 @@ import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
 import type { VehicleRecord } from '../../src/renderer/db/database';
 import { WorkbenchPage } from '../../src/renderer/features/workbench/WorkbenchPage';
-import type { PricingDraft } from '../../src/renderer/features/workbench/usePricingDraft';
+import {
+  createDefaultDraft,
+  type PricingDraft
+} from '../../src/renderer/features/workbench/usePricingDraft';
 import { PLAN_PACKAGE_V1_LIMITS } from '../../src/renderer/domain/library/schemas';
 
 const vehicles: VehicleRecord[] = [
@@ -17,6 +20,10 @@ const repository = {
   listPlatforms: vi.fn(async () => [{ id: 'direct', name: '直销', feeRate: 0, enabled: true }]),
   listCurrencies: vi.fn(async () => [{ code: 'CNY', name: '人民币', symbol: '¥', cnyPerUnit: 1, enabled: true }])
 };
+
+it('defaults new drafts to driver and guide staffing', () => {
+  expect(createDefaultDraft().staffingMode).toBe('driverGuide');
+});
 
 it('defaults 22 seats to 20 and accepts a lower custom sellable limit', async () => {
   render(<WorkbenchPage repository={repository} />);

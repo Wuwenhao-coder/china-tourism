@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { platformFeeRateSchema } from './platformFee';
+import { resolveStaffingMaxSellable } from './staffing';
 
 export const seasonSchema = z.enum(['low', 'peak', 'superPeak']);
 
@@ -23,6 +24,7 @@ export const costItemSchema = z.object({
 
 export const pricingBoundsSchema = z.object({
   capacity: z.number().int('车型核载人数必须是整数').min(3, '车型核载人数必须大于2人'),
+  staffingMode: z.enum(['driverGuide', 'driverOnly']),
   customMaxSellable: z.number().int('最大可售人数必须是整数').min(1, '最大可售人数必须大于0'),
   benchmarkPax: z.number().int('基准人数必须是整数').min(1, '基准人数必须大于0'),
   markupRate: z.number().min(0, '成本加价率不得为负数').optional(),
@@ -30,11 +32,12 @@ export const pricingBoundsSchema = z.object({
   platformFeeRate: platformFeeRateSchema,
   exchangeRate: z.number().positive('核价汇率必须大于0')
 }).superRefine((values, context) => {
-  if (values.customMaxSellable > values.capacity - 2) {
+  const safeMax = resolveStaffingMaxSellable(values.capacity, values.staffingMode);
+  if (values.customMaxSellable > safeMax) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['customMaxSellable'],
-      message: `最大可售人数不能超过${values.capacity - 2}人`
+      message: `最大可售人数不能超过${safeMax}人`
     });
   }
 });

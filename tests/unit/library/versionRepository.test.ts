@@ -10,6 +10,7 @@ import { PLAN_PACKAGE_V1_LIMITS } from '../../../src/renderer/domain/library/sch
 function createPricingInput(): PricingInput {
   return {
     capacity: 12,
+    staffingMode: 'driverGuide',
     season: 'peak',
     benchmarkPax: 8,
     pricingMode: { kind: 'markup', rate: 0.2 },

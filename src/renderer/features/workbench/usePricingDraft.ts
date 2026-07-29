@@ -10,6 +10,7 @@ export type PricingDraft = PricingInput;
 export function createDefaultDraft(): PricingDraft {
   return {
     capacity: 22,
+    staffingMode: 'driverGuide',
     customMaxSellable: 20,
     season: 'peak',
     benchmarkPax: 10,

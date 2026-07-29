@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { platformFeeRateSchema } from '../pricing/platformFee';
+import { resolveStaffingMaxSellable } from '../pricing/staffing';
 
 export const PLAN_PACKAGE_V1_LIMITS = Object.freeze({
   maxFileBytes: 5 * 1024 * 1024,
@@ -83,6 +84,7 @@ const currencyInputSchema = z.object({
 
 export const pricingInputSchema = z.object({
   capacity: z.number().int().min(3),
+  staffingMode: z.enum(['driverGuide', 'driverOnly']).default('driverGuide'),
   customMaxSellable: positiveIntegerSchema.optional(),
   vehicleSnapshot: vehicleSnapshotSchema.optional(),
   season: z.enum(['low', 'peak', 'superPeak']),
@@ -92,7 +94,9 @@ export const pricingInputSchema = z.object({
   platforms: z.array(platformInputSchema).max(PLAN_PACKAGE_V1_LIMITS.maxPlatformsPerVersion),
   currencies: z.array(currencyInputSchema).max(PLAN_PACKAGE_V1_LIMITS.maxCurrenciesPerVersion)
 }).strict().superRefine((value, context) => {
-  if ((value.customMaxSellable ?? value.capacity - 2) > PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion) {
+  const resolvedMax = value.customMaxSellable
+    ?? resolveStaffingMaxSellable(value.capacity, value.staffingMode);
+  if (resolvedMax > PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion) {
     context.addIssue({ code: 'custom', path: ['customMaxSellable'], message: PLAN_PACKAGE_LIMIT_ISSUE });
   }
 });

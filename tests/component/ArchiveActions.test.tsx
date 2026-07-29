@@ -22,7 +22,7 @@ it('归档只改变产品状态，恢复后历史版本仍完整保留', async (
   const product = await productRepository.create({ code: 'ARCHIVE-1', name: '可归档产品', tags: [] });
   await db.pricingVersions.add({
     id: 'immutable-version', productId: product.id, versionNumber: 1, name: '历史版本', description: '', createdAt: product.createdAt,
-    schemaVersion: 1, inputs: { capacity: 3, customMaxSellable: 1, season: 'low', benchmarkPax: 1, pricingMode: { kind: 'markup', rate: 0 }, costs: [], platforms: [], currencies: [] },
+    schemaVersion: 1, inputs: { capacity: 3, staffingMode: 'driverGuide', customMaxSellable: 1, season: 'low', benchmarkPax: 1, pricingMode: { kind: 'markup', rate: 0 }, costs: [], platforms: [], currencies: [] },
     results: { maxSellable: 1, benchmarkUnitCost: 0, netUnitQuote: 0, breakEvenPax: 1, tiers: [{ pax: 1, totalCost: 0, unitCost: 0, netRevenue: 0, profit: 0, status: 'breakEven' }], platforms: [] }
   });
 

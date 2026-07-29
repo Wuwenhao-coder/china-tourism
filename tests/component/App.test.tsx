@@ -201,6 +201,7 @@ it('opens a complete historical draft and saves edits as a new immutable version
   const product = await productRepository.create({ code: 'SH-DT-008', name: '历史方案产品', tags: [] });
   const original: PricingInput = {
     capacity: 18,
+    staffingMode: 'driverGuide',
     customMaxSellable: 16,
     season: 'low',
     benchmarkPax: 8,
@@ -361,6 +362,7 @@ it('blocks saving and hides stale results across every visible invalid field fam
 function createRaceDraft(capacity: number): PricingInput {
   return {
     capacity,
+    staffingMode: 'driverGuide',
     season: 'peak',
     benchmarkPax: 5,
     pricingMode: { kind: 'fixed', netUnitQuote: 500 },

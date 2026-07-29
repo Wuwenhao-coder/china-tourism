@@ -67,6 +67,7 @@ it('uses the tier status to label an exact zero-profit row as break-even', () =>
 it('compares low, peak, and super-peak results at benchmark and maximum capacity', () => {
   const input: PricingInput = {
     capacity: 5,
+    staffingMode: 'driverGuide',
     customMaxSellable: 3,
     season: 'peak',
     benchmarkPax: 2,
@@ -89,6 +90,7 @@ it('compares low, peak, and super-peak results at benchmark and maximum capacity
 it('shows a Chinese calculation state when season comparison cannot be calculated', () => {
   const invalidInput: PricingInput = {
     capacity: 5,
+    staffingMode: 'driverGuide',
     customMaxSellable: 3,
     season: 'peak',
     benchmarkPax: 8,

@@ -17,6 +17,7 @@ import {
 function pricingInput(): PricingInput {
   return {
     capacity: 12,
+    staffingMode: 'driverGuide',
     customMaxSellable: 10,
     vehicleSnapshot: {
       id: 'van-12',
@@ -111,10 +112,12 @@ afterEach(async () => {
 describe('versioned product plan packages', () => {
   it('migrates a legitimate v1 package missing vehicle and cost metadata while normalizing currencies', () => {
     const source = planPackage();
-    const legacyInputs = source.versions[0]!.inputs as PricingInput & {
+    const legacyInputs = source.versions[0]!.inputs as Omit<PricingInput, 'staffingMode'> & {
+      staffingMode?: unknown;
       vehicleSnapshot?: unknown;
       costs: Array<Record<string, unknown>>;
     };
+    delete legacyInputs.staffingMode;
     delete legacyInputs.vehicleSnapshot;
     delete legacyInputs.costs[0]!.category;
     delete legacyInputs.costs[0]!.note;
@@ -124,6 +127,7 @@ describe('versioned product plan packages', () => {
     source.versions[0]!.results = calculatePricing(source.versions[0]!.inputs);
 
     const migrated = decodePlanPackage(unsafeEncode(source));
+    expect(migrated.versions[0]!.inputs.staffingMode).toBe('driverGuide');
     expect(migrated.versions[0]!.inputs.vehicleSnapshot).toMatchObject({
       id: 'legacy-manual',
       capacity: 12,

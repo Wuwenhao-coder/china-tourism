@@ -13,7 +13,7 @@ function legacyInput(costs: CostItem[]): PricingInput {
     costs,
     platforms: [{ id: 'direct', name: '直销', feeRate: 0 }],
     currencies: [{ code: 'CNY', symbol: '¥', cnyPerUnit: 1 }]
-  };
+  } as unknown as PricingInput;
 }
 
 function fixedCost(id: string, name: string, low: number): CostItem {
@@ -27,6 +27,12 @@ function fixedCost(id: string, name: string, low: number): CostItem {
 }
 
 describe('legacy vehicle snapshot migration', () => {
+  it('defaults legacy inputs to driver and guide staffing', () => {
+    const migrated = migratePricingInput(legacyInput([]));
+
+    expect(migrated.staffingMode).toBe('driverGuide');
+  });
+
   it('does not treat a parking fee as original vehicle master prices', () => {
     const migrated = migratePricingInput(legacyInput([
       fixedCost('parking', '停车费', 80)

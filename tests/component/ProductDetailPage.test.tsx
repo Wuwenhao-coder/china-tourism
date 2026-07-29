@@ -12,6 +12,7 @@ import { SaveVersionDialog } from '../../src/renderer/features/products/SaveVers
 function draft(): PricingInput {
   return {
     capacity: 12,
+    staffingMode: 'driverGuide',
     customMaxSellable: 10,
     vehicleSnapshot: {
       id: 'van-12',

@@ -7,6 +7,7 @@ import type { PricingDraft } from '../../src/renderer/features/workbench/usePric
 
 const draft: PricingDraft = {
   capacity: 45,
+  staffingMode: 'driverGuide',
   customMaxSellable: 43,
   season: 'peak',
   benchmarkPax: 10,

@@ -50,7 +50,7 @@ describe('masterDataRepository', () => {
     const vehicle = (await masterDataRepository.listVehicles()).find((item) => item.id === 'bus22');
 
     expect(vehicle?.prices).toEqual({ low: 2300, peak: 2500, superPeak: 2900 });
-    expect(resolveMaxSellable(vehicle!.capacity)).toBe(20);
+    expect(resolveMaxSellable(vehicle!.capacity, 'driverGuide')).toBe(20);
   });
 
   it('rejects vehicle capacities that cannot reserve driver and guide seats', async () => {

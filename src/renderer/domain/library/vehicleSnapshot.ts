@@ -1,4 +1,5 @@
 import type { PricingInput } from '../pricing/calculator';
+import { resolveStaffingMaxSellable } from '../pricing/staffing';
 import { PLAN_PACKAGE_V1_LIMITS } from './schemas';
 
 export const VEHICLE_SNAPSHOT_INTEGRITY_MESSAGE = '车型快照与核价参数不一致';
@@ -22,7 +23,11 @@ export function hasConsistentVehicleSnapshot(input: PricingInput): boolean {
 
   const expectedDefault = resolveVehicleDefaultMaxSellable(input.capacity);
   const productMax = input.customMaxSellable ?? expectedDefault;
+  const safeMax = Math.min(
+    resolveStaffingMaxSellable(input.capacity, input.staffingMode),
+    PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion
+  );
   return snapshot.capacity === input.capacity &&
     snapshot.defaultMaxSellable === expectedDefault &&
-    productMax <= snapshot.defaultMaxSellable;
+    productMax <= safeMax;
 }

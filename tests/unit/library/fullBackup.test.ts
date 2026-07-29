@@ -10,6 +10,7 @@ import {
 
 const input: PricingInput = {
   capacity: 12,
+  staffingMode: 'driverGuide',
   customMaxSellable: 10,
   vehicleSnapshot: {
     id: 'van-12',
@@ -87,6 +88,7 @@ describe('全量备份与非破坏恢复', () => {
         pricingVersions: Array<{ inputs: PricingInput & { vehicleSnapshot?: unknown; costs: Array<Record<string, unknown>> }; results: ReturnType<typeof calculatePricing> }>;
       };
     };
+    delete (raw.tables.pricingVersions[0]!.inputs as Partial<PricingInput>).staffingMode;
     delete raw.tables.costTemplates[0]!.category;
     delete raw.tables.costTemplates[0]!.note;
     delete raw.tables.pricingVersions[0]!.inputs.vehicleSnapshot;
@@ -97,6 +99,7 @@ describe('全量备份与非破坏恢复', () => {
     raw.tables.pricingVersions[0]!.results = calculatePricing(raw.tables.pricingVersions[0]!.inputs);
 
     const migrated = inspectFullBackup(JSON.stringify(raw));
+    expect(migrated.tables.pricingVersions[0]!.inputs.staffingMode).toBe('driverGuide');
     expect(migrated.tables.costTemplates[0]).toMatchObject({ category: '', note: '' });
     expect(migrated.tables.currencies.filter(({ code }) => code === 'CNY')).toHaveLength(1);
     expect(migrated.tables.pricingVersions[0]!.inputs.vehicleSnapshot).toMatchObject({
