@@ -408,6 +408,10 @@ it('adds a currency with a normalized real code, rejects duplicates, and can dis
   render(<SettingsPage repository={repository} />);
   fireEvent.click(screen.getByRole('button', { name: '币种汇率' }));
   await screen.findByDisplayValue('美元');
+  expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+    '代码', '币种名称', '人民币/单位', '操作'
+  ]);
+  expect(screen.queryByLabelText('美元符号')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '新增币种' }));
 
   const code = screen.getByLabelText('新币种代码');
@@ -420,11 +424,10 @@ it('adds a currency with a normalized real code, rejects duplicates, and can dis
 
   fireEvent.change(code, { target: { value: ' eur ' } });
   fireEvent.change(within(row).getByLabelText('EUR币种名称'), { target: { value: '欧元' } });
-  fireEvent.change(within(row).getByLabelText('欧元符号'), { target: { value: '€' } });
   fireEvent.change(within(row).getByLabelText('欧元人民币汇率'), { target: { value: '8.2' } });
   fireEvent.click(within(row).getByRole('button', { name: '保存' }));
 
-  await waitFor(() => expect(repository.saveCurrency).toHaveBeenCalledWith({ code: 'EUR', name: '欧元', symbol: '€', cnyPerUnit: 8.2, enabled: true }));
+  await waitFor(() => expect(repository.saveCurrency).toHaveBeenCalledWith({ code: 'EUR', name: '欧元', symbol: 'EUR', cnyPerUnit: 8.2, enabled: true }));
   expect(within(row).getByLabelText('欧元代码')).toHaveValue('EUR');
   expect(within(row).getByLabelText('欧元代码')).toHaveAttribute('readonly');
   fireEvent.click(within(row).getByRole('button', { name: '停用' }));

@@ -223,11 +223,12 @@ function CurrencyEditor({ rows, errors, onRows, onError, onSave, onSetEnabled, o
     const key = `currency:${row.clientKey}`;
     const normalizedCode = normalizeCurrencyCode(row.code);
     const duplicate = rows.some((candidate) => candidate.clientKey !== row.clientKey && normalizeCurrencyCode(candidate.code) === normalizedCode);
-    const message = !normalizedCode || !row.name.trim() || !row.symbol.trim() ? '请完整填写币种信息' : !/^[A-Z]{3,5}$/.test(normalizedCode) ? '币种代码请输入3到5位英文字母' : duplicate ? '币种代码已存在' : !Number.isFinite(row.cnyPerUnit) || row.cnyPerUnit <= 0 ? '汇率必须是大于0的数字' : undefined;
+    const compatibilitySymbol = row.symbol.trim() || normalizedCode;
+    const message = !normalizedCode || !row.name.trim() ? '请完整填写币种信息' : !/^[A-Z]{3,5}$/.test(normalizedCode) ? '币种代码请输入3到5位英文字母' : duplicate ? '币种代码已存在' : !Number.isFinite(row.cnyPerUnit) || row.cnyPerUnit <= 0 ? '汇率必须是大于0的数字' : undefined;
     onError(key, message);
     if (!message) await runAction(key, '保存', onError, async () => {
-      await onSave({ code: normalizedCode, name: row.name.trim(), symbol: row.symbol.trim(), cnyPerUnit: row.cnyPerUnit, enabled: row.enabled });
-      patch(row.clientKey, { code: normalizedCode, name: row.name.trim(), symbol: row.symbol.trim(), persisted: true });
+      await onSave({ code: normalizedCode, name: row.name.trim(), symbol: compatibilitySymbol, cnyPerUnit: row.cnyPerUnit, enabled: row.enabled });
+      patch(row.clientKey, { code: normalizedCode, name: row.name.trim(), symbol: compatibilitySymbol, persisted: true });
     });
   };
   const setEnabled = async (row: CurrencyRow) => {
@@ -242,10 +243,10 @@ function CurrencyEditor({ rows, errors, onRows, onError, onSave, onSetEnabled, o
     if (!confirmPermanentDelete('币种', row.name)) return;
     await runAction(key, '删除', onError, () => onDelete(row));
   };
-  const add = () => onRows((current) => [...current, { clientKey: `new:${Date.now()}`, persisted: false, code: '', name: '新币种', symbol: '¤', cnyPerUnit: 1, enabled: true }]);
-  return <><EditorHeader title="币种汇率" hint="汇率含义：1单位外币可兑换多少人民币。人民币是不可修改、不可停用的唯一基准币种。" onAdd={add} addLabel="新增币种" /><div className="table-scroll"><table><thead><tr><th>代码</th><th>币种名称</th><th>符号</th><th>人民币/单位</th><th>操作</th></tr></thead><tbody>{rows.map((row) => {
+  const add = () => onRows((current) => [...current, { clientKey: `new:${Date.now()}`, persisted: false, code: '', name: '新币种', symbol: '', cnyPerUnit: 1, enabled: true }]);
+  return <><EditorHeader title="币种汇率" hint="汇率含义：1单位外币可兑换多少人民币。人民币是不可修改、不可停用的唯一基准币种。" onAdd={add} addLabel="新增币种" /><div className="table-scroll"><table><thead><tr><th>代码</th><th>币种名称</th><th>人民币/单位</th><th>操作</th></tr></thead><tbody>{rows.map((row) => {
     const isCny = normalizeCurrencyCode(row.code) === CANONICAL_CNY.code;
-    return <tr key={row.clientKey}><td><input aria-label={`${row.name}代码`} value={row.code} readOnly={row.persisted || isCny} onChange={(event) => patch(row.clientKey, { code: normalizeCurrencyCode(event.target.value) })} /></td><td><input aria-label={`${row.code || '新币种'}币种名称`} value={row.name} readOnly={isCny} onChange={(event) => patch(row.clientKey, { name: event.target.value })} /></td><td><input aria-label={`${row.name}符号`} value={row.symbol} readOnly={isCny} onChange={(event) => patch(row.clientKey, { symbol: event.target.value })} /></td><td><input aria-label={`${row.name}人民币汇率`} type="number" min="0.000001" step="any" value={row.cnyPerUnit} readOnly={isCny} onChange={(event) => patch(row.clientKey, { cnyPerUnit: Number(event.target.value) })} /></td><td>{isCny ? <span className="disabled-badge">基准币种</span> : <RowActions row={row} onSave={() => save(row)} onSetEnabled={() => setEnabled(row)} onDelete={() => remove(row)} />}{errors[`currency:${row.clientKey}`] && <span className="row-error" role="alert">{errors[`currency:${row.clientKey}`]}</span>}</td></tr>;
+    return <tr key={row.clientKey}><td><input aria-label={`${row.name}代码`} value={row.code} readOnly={row.persisted || isCny} onChange={(event) => patch(row.clientKey, { code: normalizeCurrencyCode(event.target.value) })} /></td><td><input aria-label={`${row.code || '新币种'}币种名称`} value={row.name} readOnly={isCny} onChange={(event) => patch(row.clientKey, { name: event.target.value })} /></td><td><input aria-label={`${row.name}人民币汇率`} type="number" min="0.000001" step="any" value={row.cnyPerUnit} readOnly={isCny} onChange={(event) => patch(row.clientKey, { cnyPerUnit: Number(event.target.value) })} /></td><td>{isCny ? <span className="disabled-badge">基准币种</span> : <RowActions row={row} onSave={() => save(row)} onSetEnabled={() => setEnabled(row)} onDelete={() => remove(row)} />}{errors[`currency:${row.clientKey}`] && <span className="row-error" role="alert">{errors[`currency:${row.clientKey}`]}</span>}</td></tr>;
   })}</tbody></table></div></>;
 }
 
