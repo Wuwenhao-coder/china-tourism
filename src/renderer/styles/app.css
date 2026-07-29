@@ -48,8 +48,21 @@ input:focus, select:focus, textarea:focus { border-color: #238b76; box-shadow: 0
 .segmented button { border: 0; border-radius: 7px; padding: 9px 18px; color: #53647d; background: transparent; }
 .segmented button[aria-pressed="true"] { color: #fff; background: #238b76; }
 .status-badge, .disabled-badge { display: inline-block; border-radius: 99px; padding: 4px 9px; color: #8b5a09; font-size: 12px; font-weight: 700; background: #fff2cc; }
+.workbench-page { width: 100%; max-width: none; }
+.workbench-stage { width: 100%; }
+.cost-stage-card, .cost-editor, .cost-table-scroll { width: 100%; min-width: 0; }
 .cost-editor .section-heading { margin-top: 4px; }
 .table-scroll { overflow-x: auto; }
+.cost-table { width: 100%; min-width: 1180px; table-layout: fixed; }
+.cost-table-scroll { overflow-x: auto; scrollbar-gutter: stable; }
+.cost-table th:nth-child(1) { width: 13%; }
+.cost-table th:nth-child(2) { width: 11%; }
+.cost-table th:nth-child(3) { width: 15%; }
+.cost-table th:nth-child(4) { width: 12%; }
+.cost-table th:nth-child(5) { width: 7%; }
+.cost-table th:nth-child(6), .cost-table th:nth-child(7), .cost-table th:nth-child(8) { width: 11%; }
+.cost-table th:nth-child(9) { width: 9%; }
+.cost-table td input, .cost-table td select { min-width: 0; }
 table { width: 100%; border-collapse: collapse; }
 th { padding: 10px; color: #6a7890; font-size: 12px; text-align: left; background: #f6f8fb; }
 td { border-top: 1px solid #e8edf4; padding: 10px; vertical-align: top; }

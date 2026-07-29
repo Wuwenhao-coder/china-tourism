@@ -228,7 +228,10 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
       />
 
       <div className="card season-card"><div><h2>核价季节</h2><p>当前季节用于本次核价，三季成本仍会完整保留。</p></div><div className="segmented" aria-label="核价季节">{seasons.map((season) => <button key={season.value} type="button" aria-pressed={draft.season === season.value} onClick={() => setDraft((current) => ({ ...current, season: season.value }))}>{season.label}</button>)}</div></div>
-      <div className="card">{hasVehicleOverride && <p className="status-badge">本商品专用设置</p>}<CostEditor key={selectedVehicleId || 'manual'} items={draft.costs} onChange={(costs) => setDraft((current) => ({ ...current, costs }))} /></div>
+      <section className="card workbench-stage-card cost-stage-card" aria-labelledby="cost-editor-stage-title">
+        {hasVehicleOverride && <p className="status-badge">本商品专用设置</p>}
+        <CostEditor key={selectedVehicleId || 'manual'} items={draft.costs} onChange={(costs) => setDraft((current) => ({ ...current, costs }))} />
+      </section>
 
       <div className="card form-section">
         <div className="section-heading"><div><h2>定价方式</h2><p>二选一：按成本加价，或直接输入平台扣费前的人均净价。</p></div></div>

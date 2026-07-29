@@ -85,11 +85,11 @@ export function CostEditor({ items, onChange }: CostEditorProps) {
   return (
     <div className="cost-editor">
       <div className="section-heading">
-        <div><h2>成本项目</h2><p>三季价格分别维护，计费方式决定费用是否随人数变化。</p></div>
+        <div><h2 id="cost-editor-stage-title">成本项目</h2><p>三季价格分别维护，计费方式决定费用是否随人数变化。</p></div>
         <button type="button" className="secondary-button" onClick={addItem}>新增成本项目</button>
       </div>
-      <div className="table-scroll">
-        <table>
+      <div className="table-scroll cost-table-scroll" role="region" aria-label="成本项目明细" tabIndex={0}>
+        <table className="cost-table" aria-label="成本项目明细表">
           <thead><tr><th>成本项目</th><th>分类</th><th>备注</th><th>计费方式</th><th>数量</th><th>淡季单价</th><th>旺季单价</th><th>超旺季单价</th><th>操作</th></tr></thead>
           <tbody>
             {items.length === 0 && <tr><td colSpan={9} className="empty-cell">还没有成本项目，请先新增。</td></tr>}
