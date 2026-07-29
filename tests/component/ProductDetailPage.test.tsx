@@ -84,10 +84,12 @@ it('按最新版本优先显示时间线，并从持久化快照展示完整只�
   expect(within(readonly).getByText('固定平台前净价：¥680 / 人')).toBeVisible();
   expect(within(readonly).getByRole('row', { name: '车辆费 — — 固定费用 1 1700 1900 2300' })).toBeVisible();
   expect(within(readonly).getByRole('row', { name: '历史 OTA 23.00%' })).toBeVisible();
-  expect(within(readonly).getByRole('row', { name: 'EUR € 8.25 CNY' })).toBeVisible();
+  expect(within(readonly).queryByRole('columnheader', { name: '符号' })).not.toBeInTheDocument();
+  expect(within(readonly).getByRole('row', { name: 'EUR 8.25 CNY' })).toBeVisible();
   expect(within(readonly).getByRole('heading', { name: '1～10人逐档盈亏' })).toBeVisible();
   expect(within(readonly).getByText('-¥1,220')).toBeVisible();
-  expect(within(readonly).getByRole('row', { name: /历史 OTA 23\.00% .*€107\.04/ })).toBeVisible();
+  expect(within(readonly).getByRole('row', { name: /历史 OTA 23\.00% .*107\.04/ })).toBeVisible();
+  expect(readonly).not.toHaveTextContent('€107.04');
   expect(within(readonly).queryByRole('textbox')).not.toBeInTheDocument();
   expect(within(readonly).queryByRole('combobox')).not.toBeInTheDocument();
   expect(within(readonly).queryByRole('radio')).not.toBeInTheDocument();
