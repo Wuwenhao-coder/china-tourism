@@ -7,23 +7,22 @@ export interface QuoteRow {
 
 export interface DisplayCurrency {
   code: string;
-  symbol: string;
 }
 
 export type CurrencyTone = 'cny' | 'usd' | 'jpy' | 'krw' | 'neutral';
 
 export const defaultCurrencies: DisplayCurrency[] = [
-  { code: 'CNY', symbol: '¥' },
-  { code: 'USD', symbol: '$' },
-  { code: 'JPY', symbol: '¥' },
-  { code: 'KRW', symbol: '₩' }
+  { code: 'CNY' },
+  { code: 'USD' },
+  { code: 'JPY' },
+  { code: 'KRW' }
 ];
 
 export function normalizeDisplayCurrencies(currencies: DisplayCurrency[]): DisplayCurrency[] {
   const normalized = currencies
-    .map(({ code, symbol }) => ({ code: code.trim().toUpperCase(), symbol }))
+    .map(({ code }) => ({ code: code.trim().toUpperCase() }))
     .filter(({ code }, index, all) => code && all.findIndex((item) => item.code === code) === index);
-  return [{ code: 'CNY', symbol: '¥' }, ...normalized.filter(({ code }) => code !== 'CNY')];
+  return [{ code: 'CNY' }, ...normalized.filter(({ code }) => code !== 'CNY')];
 }
 
 export function currencyTone(code: string): CurrencyTone {

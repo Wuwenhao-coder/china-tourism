@@ -6,16 +6,8 @@ export function formatTierCny(value: number): string {
   }).format(value);
 }
 
-export function formatQuote(value: number, currency: string, symbol?: string): string {
-  if (symbol !== undefined) {
-    return `${symbol}${new Intl.NumberFormat('zh-CN', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    }).format(value)}`;
-  }
+export function formatQuote(value: number): string {
   return new Intl.NumberFormat('zh-CN', {
-    style: 'currency',
-    currency,
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   }).format(value);

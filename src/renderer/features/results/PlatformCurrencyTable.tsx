@@ -17,7 +17,7 @@ interface PlatformCurrencyTableProps {
 export function PlatformCurrencyTable({ rows, codes, currencies }: PlatformCurrencyTableProps) {
   const configuredCurrencies = currencies ?? (codes === undefined
     ? defaultCurrencies
-    : codes.map((code) => ({ code, symbol: defaultCurrencies.find((currency) => currency.code === code)?.symbol ?? code })));
+    : codes.map((code) => ({ code })));
   const enabledCurrencies = normalizeDisplayCurrencies(configuredCurrencies);
 
   if (rows.length === 0) return <p className="result-empty" role="status">暂无启用的平台</p>;
@@ -30,9 +30,9 @@ export function PlatformCurrencyTable({ rows, codes, currencies }: PlatformCurre
           <tr key={row.id ?? row.name}>
             <td>{row.name}</td>
             <td>{Number.isFinite(row.feeRate) ? `${(row.feeRate * 100).toFixed(2)}%` : '费率不可用'}</td>
-            {enabledCurrencies.map(({ code, symbol }) => {
+            {enabledCurrencies.map(({ code }) => {
               const price = row.prices[code];
-              return <td key={code}>{price === undefined || !Number.isFinite(price) ? '报价不可用' : formatQuote(price, code, symbol)}</td>;
+              return <td key={code}>{price === undefined || !Number.isFinite(price) ? '报价不可用' : formatQuote(price)}</td>;
             })}
           </tr>
         ))}</tbody>

@@ -229,7 +229,7 @@ it('connects tier, season, platform, and currency result views to the workbench'
   render(<WorkbenchPage repository={resultsRepository} />);
 
   expect(await screen.findByRole('heading', { name: '报价联动中心' })).toBeVisible();
-  expect(screen.getByRole('heading', { name: '不同渠道对应卖价' })).toBeVisible();
+  expect(screen.getByRole('heading', { name: '多平台对应卖价' })).toBeVisible();
   expect(screen.getByRole('heading', { name: '关键盈亏与趋势' })).toBeVisible();
   expect(screen.getByRole('heading', { name: '1～20人逐档盈亏' })).toBeVisible();
   expect(screen.queryByText('SECTION 3')).not.toBeInTheDocument();
@@ -253,18 +253,18 @@ it('updates the channel quote and profit indicators from the same pricing change
 
   const directQuote = screen.getByRole('article', { name: '直销渠道报价' });
   const profitOverview = screen.getByRole('heading', { name: '关键盈亏与趋势' }).closest('section')!;
-  expect(within(directQuote).getByText('CNY ¥216.00')).toBeVisible();
+  expect(within(directQuote).getByText('CNY 216.00')).toBeVisible();
   expect(within(profitOverview).getByText('¥360')).toBeVisible();
 
   fireEvent.change(screen.getByLabelText('成本加价率（%）'), { target: { value: '25' } });
-  expect(within(directQuote).getByText('CNY ¥225.00')).toBeVisible();
+  expect(within(directQuote).getByText('CNY 225.00')).toBeVisible();
   expect(within(profitOverview).getByText('¥450')).toBeVisible();
 
   fireEvent.click(screen.getByRole('radio', { name: '固定平台前净价' }));
   fireEvent.change(screen.getByLabelText('平台前净价（元/人）'), { target: { value: '680' } });
   const fixedDirectQuote = screen.getByRole('article', { name: '直销渠道报价' });
   const fixedProfitOverview = screen.getByRole('heading', { name: '关键盈亏与趋势' }).closest('section')!;
-  expect(within(fixedDirectQuote).getByText('CNY ¥680.00')).toBeVisible();
+  expect(within(fixedDirectQuote).getByText('CNY 680.00')).toBeVisible();
   expect(within(fixedProfitOverview).getByText('¥5,000')).toBeVisible();
 });
 
@@ -282,8 +282,8 @@ it('keeps CNY equal to the platform base price when the CNY exchange rate is mis
   fireEvent.change(await screen.findByLabelText('选择车型'), { target: { value: 'bus-22' } });
 
   const klookQuote = await screen.findByRole('article', { name: 'Klook渠道报价' });
-  expect(within(klookQuote).getByText('CNY ¥263.41')).toBeVisible();
-  expect(within(klookQuote).getByText('USD $36.08')).toBeVisible();
+  expect(within(klookQuote).getByText('CNY 263.41')).toBeVisible();
+  expect(within(klookQuote).getByText('USD 36.08')).toBeVisible();
   expect(screen.queryByText('¥131.71')).not.toBeInTheDocument();
 });
 

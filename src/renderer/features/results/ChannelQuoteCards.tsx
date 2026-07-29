@@ -26,13 +26,13 @@ export function ChannelQuoteCards({ rows, currencies }: ChannelQuoteCardsProps) 
               <span>{Number.isFinite(row.feeRate) ? `费率${(row.feeRate * 100).toFixed(2)}%` : '费率不可用'}</span>
             </header>
             <strong className="channel-cny-price">
-              {typeof cnyPrice === 'number' && Number.isFinite(cnyPrice) ? `CNY ${formatQuote(cnyPrice, 'CNY', '¥')}` : 'CNY 报价不可用'}
+              {typeof cnyPrice === 'number' && Number.isFinite(cnyPrice) ? `CNY ${formatQuote(cnyPrice)}` : 'CNY 报价不可用'}
             </strong>
             <div className="channel-currency-list">
-              {enabledCurrencies.filter(({ code }) => code !== 'CNY').map(({ code, symbol }) => {
+              {enabledCurrencies.filter(({ code }) => code !== 'CNY').map(({ code }) => {
                 const value = row.prices[code];
                 const text = typeof value === 'number' && Number.isFinite(value)
-                  ? `${code} ${formatQuote(value, code, symbol)}`
+                  ? `${code} ${formatQuote(value)}`
                   : `${code} 报价不可用`;
                 return <span className={`currency-chip is-${currencyTone(code)}`} key={code}>{text}</span>;
               })}

@@ -50,9 +50,9 @@ const baseProps = {
   quoteRows,
   visibleQuoteRows: quoteRows,
   displayCurrencies: [
-    { code: 'USD', symbol: '$' },
-    { code: 'JPY', symbol: '¥' },
-    { code: 'KRW', symbol: '₩' }
+    { code: 'USD' },
+    { code: 'JPY' },
+    { code: 'KRW' }
   ],
   onSeasonChange: vi.fn(),
   onModeSelect: vi.fn(),
@@ -68,7 +68,8 @@ it('keeps pricing controls and channel quotes in the same top row', () => {
   const workspace = screen.getByRole('region', { name: '报价联动中心' });
   const topRow = within(workspace).getByTestId('pricing-channel-row');
   expect(within(topRow).getByRole('heading', { name: '定价方式' })).toBeVisible();
-  expect(within(topRow).getByRole('heading', { name: '不同渠道对应卖价' })).toBeVisible();
+  expect(within(topRow).getByRole('heading', { name: '多平台对应卖价' })).toBeVisible();
+  expect(within(topRow).queryByRole('heading', { name: '不同渠道对应卖价' })).not.toBeInTheDocument();
   expect(within(topRow).getByRole('article', { name: '携程渠道报价' })).toBeVisible();
 });
 

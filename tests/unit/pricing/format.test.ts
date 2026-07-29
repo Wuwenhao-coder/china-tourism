@@ -10,11 +10,11 @@ describe('pricing display formats', () => {
   });
 
   it.each([
-    ['CNY', '¥1,234.50'],
-    ['USD', 'US$1,234.50'],
-    ['JPY', 'JP¥1,234.50'],
-    ['KRW', '₩1,234.50']
-  ])('formats %s platform quotes with exactly two decimals', (currency, expected) => {
-    expect(formatQuote(1234.5, currency)).toBe(expected);
+    ['CNY', '1,234.50'],
+    ['USD', '1,234.50'],
+    ['JPY', '1,234.50'],
+    ['KRW', '1,234.50']
+  ])('formats %s platform quotes without a currency symbol', (_currency, expected) => {
+    expect(formatQuote(1234.5)).toBe(expected);
   });
 });

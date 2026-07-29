@@ -8,9 +8,9 @@ const rows = [
 ];
 
 const currencies = [
-  { code: 'USD', symbol: '$' },
-  { code: 'JPY', symbol: 'JPY' },
-  { code: 'KRW', symbol: 'KRW' }
+  { code: 'USD' },
+  { code: 'JPY' },
+  { code: 'KRW' }
 ];
 
 it('shows channel price, fee, and every enabled currency code', () => {
@@ -18,17 +18,18 @@ it('shows channel price, fee, and every enabled currency code', () => {
 
   const ctrip = screen.getByRole('article', { name: '携程渠道报价' });
   expect(within(ctrip).getByText('费率18.00%')).toBeVisible();
-  expect(within(ctrip).getByText(/CNY/)).toBeVisible();
-  expect(within(ctrip).getByText(/USD/)).toHaveClass('is-usd');
-  expect(within(ctrip).getByText(/JPY/)).toHaveClass('is-jpy');
-  expect(within(ctrip).getByText(/KRW/)).toHaveClass('is-krw');
+  expect(within(ctrip).getByText('CNY 519.51')).toBeVisible();
+  expect(within(ctrip).getByText('USD 71.17')).toHaveClass('is-usd');
+  expect(within(ctrip).getByText('JPY 10,131.00')).toHaveClass('is-jpy');
+  expect(within(ctrip).getByText('KRW 98,370.00')).toHaveClass('is-krw');
+  expect(ctrip).not.toHaveTextContent(/[¥$₩]/);
 });
 
 it('uses a neutral tone for a custom currency and handles unavailable quotes', () => {
   render(
     <ChannelQuoteCards
       rows={[{ id: 'direct', name: '线下直销', feeRate: 0, prices: { CNY: 426, EUR: Number.NaN } }]}
-      currencies={[{ code: 'EUR', symbol: '€' }]}
+      currencies={[{ code: 'EUR' }]}
     />
   );
 

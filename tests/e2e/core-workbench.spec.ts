@@ -25,7 +25,7 @@ test('22-seat workbench defaults to twenty and accepts sixteen', async () => {
     await page.getByLabel('最大可售人数').fill('16');
     await expect(page.getByText('16 最大可售')).toBeVisible();
     await expect(page.getByRole('heading', { name: '1～16人逐档盈亏' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: '不同渠道对应卖价' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '多平台对应卖价' })).toBeVisible();
   } finally {
     if (app) await closeElectronApp(app).catch(() => undefined);
     await rm(userDataDirectory, {

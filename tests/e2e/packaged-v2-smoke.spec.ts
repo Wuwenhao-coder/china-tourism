@@ -53,6 +53,7 @@ test.describe('ordinary fresh Portable V2 smoke probe', () => {
       await expect(session.page.locator('.pricing-workspace')).toBeVisible();
       await expect(session.page.locator('.pricing-control-panel')).toBeVisible();
       await expect(session.page.locator('.channel-quotes')).toBeVisible();
+      await expect(session.page.getByRole('heading', { name: '多平台对应卖价' })).toBeVisible();
       await expect(session.page.locator('.profit-overview')).toBeVisible();
       await expect(session.page.locator('.tier-result-panel')).toBeVisible();
 

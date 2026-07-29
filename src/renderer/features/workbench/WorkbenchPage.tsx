@@ -129,7 +129,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
   const visibleQuoteRows = platformResultView === 'single' ? quoteRows.filter((row) => row.id === effectivePlatformId) : quoteRows;
   const displayCurrencies = draft.currencies
     .filter(({ code }) => code.trim().toUpperCase() !== 'CNY')
-    .map(({ code, symbol }) => ({ code: code.trim().toUpperCase(), symbol }));
+    .map(({ code }) => ({ code: code.trim().toUpperCase() }));
 
   const selectVehicle = (id: string) => {
     setSelectedVehicleId(id);
