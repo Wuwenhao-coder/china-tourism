@@ -128,6 +128,16 @@ it('marks results stale for invalid visible capacity or sellable limit and recov
   expect(screen.getByLabelText('定价基准人数')).toHaveValue('16');
 });
 
+it.each(['', '16.5'])('keeps a safe sellable upper-limit display for an invalid visible value of %j', (value) => {
+  render(<WorkbenchPage repository={repository} />);
+
+  fireEvent.change(screen.getByLabelText('最大可售人数'), { target: { value } });
+
+  expect(screen.getByText('最大可售人数必须在1到20之间')).toBeVisible();
+  expect(screen.getByText('上限 20')).toBeVisible();
+  expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+});
+
 it('caps the editable pricing tier range at the shared package limit', () => {
   let latestDraft: PricingDraft | undefined;
   render(<WorkbenchPage repository={repository} onDraftChange={(draft) => { latestDraft = draft; }} />);

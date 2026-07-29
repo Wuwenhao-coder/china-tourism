@@ -109,6 +109,9 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
   useEffect(() => { void loadMasterData(allSources); }, [loadMasterData]);
 
   const maxSellable = draft.customMaxSellable ?? draft.capacity - 2;
+  const displayMaxSellable = Number.isFinite(maxSellable) ? maxSellable : Number.isFinite(draft.capacity)
+    ? Math.min(draft.capacity - 2, PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion)
+    : 0;
   const vehicleCost = draft.costs.find((item) => item.id === 'vehicle-cost');
   const vehicleSnapshot = draft.vehicleSnapshot;
   const hasVehicleOverride = Boolean(vehicleSnapshot && (
@@ -213,7 +216,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
         selectedVehicleId={selectedVehicleId}
         capacityText={capacityText}
         maxSellableText={maxSellableText}
-        maxSellable={maxSellable}
+        maxSellable={displayMaxSellable}
         benchmarkPax={draft.benchmarkPax}
         benchmarkOptions={benchmarkOptions}
         capacityError={capacityError}
