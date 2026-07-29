@@ -23,11 +23,9 @@ it('defaults 22 seats to 20 and accepts a lower custom sellable limit', async ()
   expect(screen.getByLabelText('车型核载人数')).toHaveValue('22');
   expect(screen.getByLabelText('最大可售人数')).toHaveValue('20');
   fireEvent.change(screen.getByLabelText('最大可售人数'), { target: { value: '16' } });
-  expect(await screen.findByText('计算范围：1～16人')).toBeVisible();
-  const maxSellableInput = screen.getByLabelText('最大可售人数');
-  const capacityRow = screen.getByText('计算范围：1～16人').closest('.capacity-control-row');
-  expect(capacityRow).not.toBeNull();
-  expect(capacityRow).toContainElement(maxSellableInput);
+  expect(await screen.findByText('16 最大可售')).toBeVisible();
+  expect(screen.getByText('上限 16')).toBeVisible();
+  expect(screen.queryByText(/计算范围：/)).not.toBeInTheDocument();
   expect(screen.getByLabelText('定价基准人数')).toHaveValue('10');
 });
 
@@ -111,7 +109,7 @@ it('marks results stale for invalid visible capacity or sellable limit and recov
   fireEvent.change(capacity, { target: { value: '' } });
   expect(capacity).toHaveValue('');
   expect(screen.getByText('核载人数必须是大于2的整数')).toBeVisible();
-  expect(screen.getByText('计算范围：—')).toBeVisible();
+  expect(screen.getByText('容量关系暂不可用')).toBeVisible();
   expect(screen.getByText('计算有误，逐档结果暂不可用')).toBeVisible();
 
   fireEvent.change(capacity, { target: { value: '22.5' } });
@@ -122,7 +120,7 @@ it('marks results stale for invalid visible capacity or sellable limit and recov
   fireEvent.change(limit, { target: { value: '21' } });
   expect(limit).toHaveValue('21');
   expect(screen.getByText('最大可售人数必须在1到20之间')).toBeVisible();
-  expect(screen.getByText('计算范围：—')).toBeVisible();
+  expect(screen.getByText('容量关系暂不可用')).toBeVisible();
   expect(screen.getByText('计算有误，平台报价暂不可用')).toBeVisible();
 
   fireEvent.change(limit, { target: { value: '16' } });
@@ -136,7 +134,7 @@ it('caps the editable pricing tier range at the shared package limit', () => {
 
   fireEvent.change(screen.getByLabelText('车型核载人数'), { target: { value: '503' } });
   expect(screen.getByLabelText('最大可售人数')).toHaveValue(String(PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion));
-  expect(screen.getByText(`计算范围：1～${PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion}人`)).toBeVisible();
+  expect(screen.getByText(`上限 ${PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion}`)).toBeVisible();
 
   fireEvent.change(screen.getByLabelText('最大可售人数'), { target: { value: '501' } });
   expect(screen.getByText(`最大可售人数必须在1到${PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion}之间`)).toBeVisible();

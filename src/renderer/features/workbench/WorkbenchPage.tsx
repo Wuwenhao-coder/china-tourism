@@ -10,6 +10,7 @@ import { PlatformCurrencyTable } from '../results/PlatformCurrencyTable';
 import { SeasonComparison } from '../results/SeasonComparison';
 import { TierResultsTable } from '../results/TierResultsTable';
 import { CostEditor } from './CostEditor';
+import { ItineraryCapacityPanel } from './ItineraryCapacityPanel';
 import { createDefaultDraft, usePricingDraft, type PricingDraft } from './usePricingDraft';
 
 interface WorkbenchRepository {
@@ -207,15 +208,21 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
       {Object.keys(loadErrors).length > 0 && <div className="load-error" role="alert"><strong>{Object.keys(loadErrors).length === 4 ? '基础资料加载失败' : '部分基础资料加载失败'}</strong>{(Object.keys(loadErrors) as LoadSource[]).map((source) => <span key={source}>{sourceLabels[source]}加载失败</span>)}<button type="button" onClick={() => void loadMasterData(Object.keys(loadErrors) as LoadSource[])}>重试加载</button></div>}
       {calculationError && <p className="field-error calculation-error" role="alert">核价计算暂不可用：{calculationError}</p>}
 
-      <div className="card form-section">
-        <div className="section-heading"><div><h2>行程与人数</h2><p>系统默认预留司机、导游2个座位，最大可售人数可继续向下调整。</p></div></div>
-        <div className="form-grid">
-          <label>选择车型<select aria-label="选择车型" value={selectedVehicleId} onChange={(event) => selectVehicle(event.target.value)}><option value="">手动输入</option>{vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.name}</option>)}</select></label>
-          <label>车型核载人数<input aria-label="车型核载人数" inputMode="numeric" value={capacityText} onChange={(event) => updateCapacity(event.target.value)} />{capacityError && <span className="field-error" role="alert">{capacityError}</span>}</label>
-          <label>最大可售人数<span className="capacity-control-row"><input aria-label="最大可售人数" inputMode="numeric" value={maxSellableText} onChange={(event) => updateMax(event.target.value)} /><span className="field-help capacity-range">{capacityError || maxSellableError ? '计算范围：—' : `计算范围：1～${maxSellable}人`}</span></span>{maxSellableError && <span className="field-error" role="alert">{maxSellableError}</span>}</label>
-          <label>定价基准人数<select aria-label="定价基准人数" value={draft.benchmarkPax} onChange={(event) => setDraft((current) => ({ ...current, benchmarkPax: Number(event.target.value) }))}>{benchmarkOptions.map((pax) => <option key={pax} value={pax}>{pax}人</option>)}</select></label>
-        </div>
-      </div>
+      <ItineraryCapacityPanel
+        vehicles={vehicles}
+        selectedVehicleId={selectedVehicleId}
+        capacityText={capacityText}
+        maxSellableText={maxSellableText}
+        maxSellable={maxSellable}
+        benchmarkPax={draft.benchmarkPax}
+        benchmarkOptions={benchmarkOptions}
+        capacityError={capacityError}
+        maxSellableError={maxSellableError}
+        onVehicleChange={selectVehicle}
+        onCapacityChange={updateCapacity}
+        onMaxSellableChange={updateMax}
+        onBenchmarkChange={(benchmarkPax) => setDraft((current) => ({ ...current, benchmarkPax }))}
+      />
 
       <div className="card season-card"><div><h2>核价季节</h2><p>当前季节用于本次核价，三季成本仍会完整保留。</p></div><div className="segmented" aria-label="核价季节">{seasons.map((season) => <button key={season.value} type="button" aria-pressed={draft.season === season.value} onClick={() => setDraft((current) => ({ ...current, season: season.value }))}>{season.label}</button>)}</div></div>
       <div className="card">{hasVehicleOverride && <p className="status-badge">本商品专用设置</p>}<CostEditor key={selectedVehicleId || 'manual'} items={draft.costs} onChange={(costs) => setDraft((current) => ({ ...current, costs }))} /></div>
