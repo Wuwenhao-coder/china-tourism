@@ -32,11 +32,14 @@ test('workbench remains readable and uses the two-stage responsive layout', asyn
     });
     page.on('pageerror', (error) => consoleProblems.push(`pageerror: ${error.message}`));
 
-    await configureWorkbench(page);
+    await page.setViewportSize(viewports[0]);
+    await configureWorkbench(page, screenshotDirectory);
 
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
       await page.locator('#screen-one').scrollIntoViewIfNeeded();
+      await expect(page.getByRole('heading', { name: '多平台对应卖价' })).toBeVisible();
+      await expect(page.locator('.channel-quotes')).not.toContainText(/[¥$₩]/);
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
@@ -305,9 +308,9 @@ test('workbench remains readable and uses the two-stage responsive layout', asyn
   }
 });
 
-async function configureWorkbench(page: Page): Promise<void> {
+async function configureWorkbench(page: Page, screenshotDirectory: string): Promise<void> {
   await expect(page.getByRole('heading', { name: '核价工作台' })).toBeVisible();
-  await addVisualVehicle(page);
+  await addVisualVehicle(page, screenshotDirectory);
   await page.getByLabel('车型核载人数').fill('45');
   await expect(page.getByText('43 最大可售')).toBeVisible();
   await page.getByLabel('最大可售人数').fill('43');
@@ -321,7 +324,7 @@ async function configureWorkbench(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: '1～43人逐档盈亏' })).toBeVisible();
 }
 
-async function addVisualVehicle(page: Page): Promise<void> {
+async function addVisualVehicle(page: Page, screenshotDirectory: string): Promise<void> {
   const name = '45座视觉验收巴士';
   await page.getByRole('button', { name: '基础资料' }).click();
   await page.getByRole('button', { name: '新增车型' }).click();
@@ -330,6 +333,14 @@ async function addVisualVehicle(page: Page): Promise<void> {
   const row = page.getByRole('row').filter({ has: page.getByLabel(`${name}车型名称`) });
   await row.getByRole('button', { name: '保存' }).click();
   await expect(page.getByRole('status').filter({ hasText: `${name}已保存` })).toBeVisible();
+  await page.getByRole('button', { name: '币种汇率' }).click();
+  const currencyTable = page.locator('.settings-panel table');
+  await expect(currencyTable.getByRole('columnheader')).toHaveCount(4);
+  await expect(currencyTable.getByRole('columnheader', { name: '符号' })).toHaveCount(0);
+  await expect(page.getByLabel('美元符号')).toHaveCount(0);
+  await page.locator('.settings-panel').screenshot({
+    path: path.join(screenshotDirectory, 'settings-currency-no-symbol.png')
+  });
   await page.getByRole('button', { name: '核价工作台' }).click();
   await page.getByLabel('选择车型').selectOption({ label: name });
   await expect(page.getByLabel('车辆费用名称（只读）')).toHaveValue('车辆费用');

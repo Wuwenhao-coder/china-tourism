@@ -214,3 +214,43 @@ Historical measurements and findings:
 - Iteration 2 promoted the outer capacity control to the equal-width visible frame;
 - at the time of that historical review, no P0/P1/P2 issue remained in its limited
   scope.
+
+## 2026-07-29 currency-symbol removal
+
+The approved change removes the editable `符号` column from `基础资料 > 币种汇率`
+and removes currency symbols from the platform-sale-price presentation. Currency
+codes remain visible so the values are still unambiguous. The quote-panel heading is
+now `多平台对应卖价`.
+
+Visual evidence:
+
+- user reference:
+  `C:\Users\20050\AppData\Local\Temp\codex-clipboard-321a6922-5c29-4af3-a48a-8615ba89b14f.png`
+  (`2626x1336`);
+- focused implementation:
+  `artifacts/design-qa/settings-currency-no-symbol.png` (`958x397`);
+- same-input before/after comparison:
+  `artifacts/design-qa/currency-symbol-removal-comparison.png` (`1200x990`);
+- full workbench state:
+  `artifacts/design-qa/workbench-v2-1280x720.png` (Electron CSS viewport
+  `1280x720`).
+
+The focused settings state uses the same currency rows as the reference. The
+comparison confirms that the removed column is reclaimed by the remaining four
+columns without introducing empty space. Existing typography, row height, border,
+button, and color tokens remain unchanged. No new images or decorative assets were
+introduced.
+
+The Electron matrix also confirms that `多平台对应卖价` is visible and the quote
+region contains no `¥`, `$`, or `₩` characters at 1280x720, 1600x900, and
+1920x1080. Document horizontal overflow remains 0px and the minimum visible font
+size remains 12px.
+
+Comparison history:
+
+- initial comparison: removed the dedicated symbol column and redistributed its
+  width across the remaining fields;
+- final comparison: no P0, P1, or P2 visual mismatch remains in the requested
+  scope.
+
+final result: passed
