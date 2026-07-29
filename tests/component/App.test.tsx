@@ -226,7 +226,7 @@ it('opens a complete historical draft and saves edits as a new immutable version
   expect(screen.getByDisplayValue('专属导游')).toBeVisible();
   const partnerQuote = screen.getByRole('article', { name: '合作渠道渠道报价' });
   expect(within(partnerQuote).getByText('费率12.00%')).toBeVisible();
-  expect(within(partnerQuote).getByText('EUR €18.15')).toHaveClass('currency-chip', 'is-neutral');
+  expect(within(partnerQuote).getByText('EUR 18.15')).toHaveClass('currency-chip', 'is-neutral');
   fireEvent.change(screen.getByLabelText('车型核载人数'), { target: { value: '20' } });
   fireEvent.click(screen.getByRole('button', { name: '保存当前草稿' }));
   expect(await screen.findByRole('heading', { name: '保存为 V2' })).toBeVisible();
