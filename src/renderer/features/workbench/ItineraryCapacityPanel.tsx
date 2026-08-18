@@ -1,9 +1,12 @@
 import type { VehicleRecord } from '../../db/database';
+import type { StaffingMode } from '../../domain/pricing/staffing';
 
 interface ItineraryCapacityPanelProps {
   vehicles: VehicleRecord[];
   selectedVehicleId: string;
   capacityText: string;
+  staffingMode: StaffingMode;
+  reservedSeats: 1 | 2;
   maxSellableText: string;
   maxSellable: number;
   benchmarkPax: number;
@@ -12,6 +15,7 @@ interface ItineraryCapacityPanelProps {
   maxSellableError: string | null;
   onVehicleChange(id: string): void;
   onCapacityChange(value: string): void;
+  onStaffingModeChange(mode: StaffingMode): void;
   onMaxSellableChange(value: string): void;
   onBenchmarkChange(pax: number): void;
 }
@@ -26,7 +30,22 @@ export function ItineraryCapacityPanel(props: ItineraryCapacityPanelProps) {
           <h2 id="itinerary-title">行程与人数</h2>
           <p>车型决定安全容量，系统默认预留司机与导游座位。</p>
         </div>
-        <span className="reservation-badge">默认预留：司机1座＋导游1座</span>
+        <div className="segmented staffing-mode-switch" aria-label="随车人员配置">
+          <button
+            type="button"
+            aria-pressed={props.staffingMode === 'driverGuide'}
+            onClick={() => props.onStaffingModeChange('driverGuide')}
+          >
+            司机＋导游
+          </button>
+          <button
+            type="button"
+            aria-pressed={props.staffingMode === 'driverOnly'}
+            onClick={() => props.onStaffingModeChange('driverOnly')}
+          >
+            仅司机
+          </button>
+        </div>
       </div>
       <div className="itinerary-control-grid">
         <label className="itinerary-field is-vehicle">
@@ -64,7 +83,7 @@ export function ItineraryCapacityPanel(props: ItineraryCapacityPanelProps) {
           <>
             <strong>{props.capacityText} 核载</strong>
             <span aria-hidden="true">−</span>
-            <strong>2 预留座位</strong>
+            <strong>{props.reservedSeats} 预留座位</strong>
             <span aria-hidden="true">=</span>
             <strong>{props.maxSellableText} 最大可售</strong>
           </>

@@ -74,6 +74,23 @@ it('keeps pricing controls and channel quotes in the same top row', () => {
   expect(within(topRow).getByRole('article', { name: '携程渠道报价' })).toBeVisible();
 });
 
+it('uses a compact single-platform layout while keeping every enabled currency visible', () => {
+  const { container } = render(
+    <PricingResultsWorkspace
+      {...baseProps}
+      platformResultView="single"
+      visibleQuoteRows={[quoteRows[0]!]}
+    />
+  );
+
+  const quotes = container.querySelector('.channel-quotes');
+  expect(quotes).toHaveClass('is-single-platform');
+  expect(within(quotes as HTMLElement).getByText(/^CNY /)).toBeVisible();
+  expect(within(quotes as HTMLElement).getByText(/^USD /)).toBeVisible();
+  expect(within(quotes as HTMLElement).getByText(/^JPY /)).toBeVisible();
+  expect(within(quotes as HTMLElement).getByText(/^KRW /)).toBeVisible();
+});
+
 it('switches season and result views through explicit pressed buttons', () => {
   const onSeasonChange = vi.fn();
   const onSeasonResultViewChange = vi.fn();

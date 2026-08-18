@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { db } from '../../db/database';
 import { versionRepository } from '../../db/versionRepository';
 import type { PricingVersionRecord, ProductRecord } from '../../domain/library/types';
+import { reservedSeatsFor, resolveStaffingMaxSellable } from '../../domain/pricing/staffing';
 import { ExportActions, type ExportAction } from '../export/ExportActions';
 import { PlatformCurrencyTable } from '../results/PlatformCurrencyTable';
 import { TierResultsTable } from '../results/TierResultsTable';
@@ -86,7 +87,7 @@ export function ProductDetailPage({ productId, repository = defaultRepository, o
         <section className="card readonly-version" aria-label={`V${readonlyVersion.versionNumber} 完整方案`}>
           <div className="section-heading"><div><p className="eyebrow">只读方案</p><h2>V{readonlyVersion.versionNumber} 完整方案</h2></div><button className="text-button" type="button" onClick={() => setReadonlyVersion(undefined)}>关闭</button></div>
           <p>车型：{vehicleName(readonlyVersion)}</p>
-          <dl className="version-summary"><div><dt>核价季节</dt><dd>{seasonLabel(readonlyVersion.inputs.season)}</dd></div><div><dt>核载人数</dt><dd>{readonlyVersion.inputs.capacity} 人</dd></div><div><dt>核价人数</dt><dd>{readonlyVersion.inputs.benchmarkPax} 人</dd></div><div><dt>最大可售</dt><dd>{readonlyVersion.inputs.customMaxSellable ?? readonlyVersion.inputs.capacity - 2} 人</dd></div></dl>
+          <dl className="version-summary"><div><dt>核价季节</dt><dd>{seasonLabel(readonlyVersion.inputs.season)}</dd></div><div><dt>随车人员</dt><dd>{staffingModeLabel(readonlyVersion)}</dd></div><div><dt>预留座位</dt><dd>预留 {reservedSeatsFor(readonlyVersion.inputs.staffingMode)} 座</dd></div><div><dt>核载人数</dt><dd>{readonlyVersion.inputs.capacity} 人</dd></div><div><dt>核价人数</dt><dd>{readonlyVersion.inputs.benchmarkPax} 人</dd></div><div><dt>最大可售</dt><dd>{readonlyVersion.inputs.customMaxSellable ?? resolveStaffingMaxSellable(readonlyVersion.inputs.capacity, readonlyVersion.inputs.staffingMode)} 人</dd></div></dl>
           {readonlyVersion.inputs.vehicleSnapshot && (
             <>
               <h3>不可变车型快照</h3>
@@ -128,6 +129,10 @@ function pricingModeLabel(version: PricingVersionRecord) {
   return version.inputs.pricingMode.kind === 'fixed'
     ? `固定平台前净价：¥${version.inputs.pricingMode.netUnitQuote} / 人`
     : `按成本加价：${(version.inputs.pricingMode.rate * 100).toFixed(2)}%`;
+}
+
+function staffingModeLabel(version: PricingVersionRecord): string {
+  return version.inputs.staffingMode === 'driverOnly' ? '仅司机' : '司机＋导游';
 }
 
 function vehicleName(version: PricingVersionRecord): string {

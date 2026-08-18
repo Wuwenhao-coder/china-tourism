@@ -164,6 +164,7 @@ it('cleans up each independent Blob URL across repeated exports', async () => {
   const exportButton = await screen.findByRole('button', { name: '导出方案' });
   fireEvent.click(exportButton);
   await waitFor(() => expect(clickDownload).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(exportButton).toBeEnabled());
   fireEvent.click(exportButton);
 
   await waitFor(() => expect(clickDownload).toHaveBeenCalledTimes(2));

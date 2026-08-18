@@ -5,6 +5,11 @@ import { calculatePricing, type PricingResult } from '../../domain/pricing/calcu
 import type { Season } from '../../domain/pricing/types';
 import { PLAN_PACKAGE_V1_LIMITS } from '../../domain/library/schemas';
 import { migrateLegacyPricingCurrencies } from '../../domain/pricing/currency';
+import {
+  reservedSeatsFor,
+  resolveStaffingMaxSellable,
+  type StaffingMode
+} from '../../domain/pricing/staffing';
 import { resolveVehicleDefaultMaxSellable } from '../../domain/library/vehicleSnapshot';
 import { CostEditor } from './CostEditor';
 import { ItineraryCapacityPanel } from './ItineraryCapacityPanel';
@@ -67,9 +72,10 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
   const [vehicles, setVehicles] = useState<VehicleRecord[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState(draft.vehicleSnapshot?.id === 'legacy-manual' ? '' : draft.vehicleSnapshot?.id ?? '');
   const [capacityText, setCapacityText] = useState(String(draft.capacity));
-  const [maxSellableText, setMaxSellableText] = useState(String(draft.customMaxSellable ?? draft.capacity - 2));
+  const initialSafeMaxSellable = resolveWorkbenchSafeMax(draft.capacity, draft.staffingMode);
+  const [maxSellableText, setMaxSellableText] = useState(String(draft.customMaxSellable ?? initialSafeMaxSellable));
   const [capacityError, setCapacityError] = useState<string | null>(null);
-  const initialMaxSellable = draft.customMaxSellable ?? draft.capacity - 2;
+  const initialMaxSellable = draft.customMaxSellable ?? initialSafeMaxSellable;
   const [maxSellableError, setMaxSellableError] = useState<string | null>(initialMaxSellable > PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion ? `最大可售人数必须在1到${PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion}之间` : null);
   const [selectedMode, setSelectedMode] = useState<PricingModeKind>(draft.pricingMode.kind);
   const [modeTexts, setModeTexts] = useState({ markup: draft.pricingMode.kind === 'markup' ? String(draft.pricingMode.rate * 100) : '20', fixed: draft.pricingMode.kind === 'fixed' ? String(draft.pricingMode.netUnitQuote) : '' });
@@ -108,15 +114,16 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
 
   useEffect(() => { void loadMasterData(allSources); }, [loadMasterData]);
 
-  const maxSellable = draft.customMaxSellable ?? draft.capacity - 2;
+  const safeMaxSellable = resolveWorkbenchSafeMax(draft.capacity, draft.staffingMode);
+  const maxSellable = draft.customMaxSellable ?? safeMaxSellable;
   const displayMaxSellable = Number.isFinite(maxSellable) ? maxSellable : Number.isFinite(draft.capacity)
-    ? Math.min(draft.capacity - 2, PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion)
+    ? safeMaxSellable
     : 0;
   const vehicleCost = draft.costs.find((item) => item.id === 'vehicle-cost');
   const vehicleSnapshot = draft.vehicleSnapshot;
   const hasVehicleOverride = Boolean(vehicleSnapshot && (
     (vehicleCost && seasons.some(({ value }) => vehicleCost.prices[value] !== vehicleSnapshot.prices[value])) ||
-    maxSellable < vehicleSnapshot.defaultMaxSellable
+    maxSellable < safeMaxSellable
   ));
   const benchmarkOptions = useMemo(() => Array.from({ length: maxSellable }, (_, index) => index + 1), [maxSellable]);
   const quoteRows = result?.platforms.map((platform) => ({
@@ -135,7 +142,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
     setSelectedVehicleId(id);
     const vehicle = vehicles.find((item) => item.id === id);
     if (!vehicle) return;
-    const limit = resolveVehicleDefaultMaxSellable(vehicle.capacity);
+    const limit = resolveWorkbenchSafeMax(vehicle.capacity, draft.staffingMode);
     setCapacityText(String(vehicle.capacity)); setMaxSellableText(String(limit)); setCapacityError(null); setMaxSellableError(null);
     setDraft((current) => ({
       ...current,
@@ -145,7 +152,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
         id: vehicle.id,
         name: vehicle.name,
         capacity: vehicle.capacity,
-        defaultMaxSellable: limit,
+        defaultMaxSellable: resolveVehicleDefaultMaxSellable(vehicle.capacity),
         prices: { ...vehicle.prices }
       },
       benchmarkPax: Math.min(current.benchmarkPax, limit),
@@ -164,21 +171,37 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
   const updateCapacity = (value: string) => {
     setCapacityText(value); setSelectedVehicleId('');
     const parsed = parseInteger(value);
-    if (parsed === null || parsed <= 2) {
-      setCapacityError('核载人数必须是大于2的整数');
+    const reservedSeats = reservedSeatsFor(draft.staffingMode);
+    if (parsed === null || parsed <= reservedSeats) {
+      setCapacityError(`核载人数必须是大于${reservedSeats}的整数`);
       setDraft((current) => ({ ...current, capacity: parsed ?? Number.NaN, vehicleSnapshot: undefined }));
       return;
     }
     setCapacityError(null);
-    const limit = resolveVehicleDefaultMaxSellable(parsed);
+    const limit = resolveWorkbenchSafeMax(parsed, draft.staffingMode);
     setMaxSellableText(String(limit)); setMaxSellableError(null);
     setDraft((current) => ({ ...current, capacity: parsed, customMaxSellable: limit, vehicleSnapshot: undefined, benchmarkPax: Math.min(current.benchmarkPax, limit) }));
+  };
+
+  const selectStaffingMode = (staffingMode: StaffingMode) => {
+    const nextSafeMax = resolveWorkbenchSafeMax(draft.capacity, staffingMode);
+    const nextMax = maxSellable === safeMaxSellable
+      ? nextSafeMax
+      : Math.min(maxSellable, nextSafeMax);
+    setMaxSellableText(String(nextMax));
+    setMaxSellableError(null);
+    setDraft((current) => ({
+      ...current,
+      staffingMode,
+      customMaxSellable: nextMax,
+      benchmarkPax: Math.min(current.benchmarkPax, nextMax)
+    }));
   };
 
   const updateMax = (value: string) => {
     setMaxSellableText(value);
     const parsed = parseInteger(value);
-    const highest = Math.min(draft.capacity - 2, PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion);
+    const highest = safeMaxSellable;
     if (parsed === null || parsed < 1 || parsed > highest) {
       setMaxSellableError(`最大可售人数必须在1到${highest}之间`);
       setDraft((current) => ({ ...current, customMaxSellable: parsed ?? Number.NaN }));
@@ -226,6 +249,8 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
           vehicles={vehicles}
           selectedVehicleId={selectedVehicleId}
           capacityText={capacityText}
+          staffingMode={draft.staffingMode}
+          reservedSeats={reservedSeatsFor(draft.staffingMode)}
           maxSellableText={maxSellableText}
           maxSellable={displayMaxSellable}
           benchmarkPax={draft.benchmarkPax}
@@ -234,6 +259,7 @@ function WorkbenchContent({ repository = masterDataRepository, draft, setDraft, 
           maxSellableError={maxSellableError}
           onVehicleChange={selectVehicle}
           onCapacityChange={updateCapacity}
+          onStaffingModeChange={selectStaffingMode}
           onMaxSellableChange={updateMax}
           onBenchmarkChange={(benchmarkPax) => setDraft((current) => ({ ...current, benchmarkPax }))}
         />
@@ -305,6 +331,13 @@ function parseFinite(value: string): number | null {
 function parseInteger(value: string): number | null {
   const parsed = parseFinite(value);
   return parsed !== null && Number.isInteger(parsed) ? parsed : null;
+}
+
+function resolveWorkbenchSafeMax(capacity: number, staffingMode: StaffingMode): number {
+  return Math.min(
+    resolveStaffingMaxSellable(capacity, staffingMode),
+    PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion
+  );
 }
 
 function calculateDraft(draft: PricingDraft): { result: PricingResult | null; calculationError: string | null } {

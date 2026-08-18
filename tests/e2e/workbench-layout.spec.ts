@@ -40,6 +40,32 @@ test('workbench remains readable and uses the two-stage responsive layout', asyn
       await page.locator('#screen-one').scrollIntoViewIfNeeded();
       await expect(page.getByRole('heading', { name: '多平台对应卖价' })).toBeVisible();
       await expect(page.locator('.channel-quotes')).not.toContainText(/[¥$₩]/);
+      await expect(page.locator('.channel-quotes')).toHaveClass(/is-single-platform/);
+      for (const code of ['CNY', 'USD', 'JPY', 'KRW']) {
+        await expect(page.locator('.channel-quotes').getByText(new RegExp(`^${code} `))).toBeVisible();
+      }
+
+      const singlePlatformLayout = await page.locator('.channel-quotes').evaluate((element) => {
+        const picker = element.querySelector('.platform-picker select');
+        const card = element.querySelector('.channel-quote-card');
+        const currencyList = element.querySelector('.channel-currency-list');
+        const pickerBounds = picker?.getBoundingClientRect();
+        const cardBounds = card?.getBoundingClientRect();
+        const listBounds = currencyList?.getBoundingClientRect();
+        return {
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          pickerRight: pickerBounds?.right ?? null,
+          panelRight: element.getBoundingClientRect().right,
+          currencyListBottom: listBounds?.bottom ?? null,
+          cardBottom: cardBounds?.bottom ?? null
+        };
+      });
+      expect(singlePlatformLayout.scrollWidth).toBeLessThanOrEqual(singlePlatformLayout.clientWidth + 1);
+      expect(singlePlatformLayout.pickerRight).not.toBeNull();
+      expect(singlePlatformLayout.pickerRight!).toBeLessThanOrEqual(singlePlatformLayout.panelRight);
+      expect(singlePlatformLayout.currencyListBottom).not.toBeNull();
+      expect(singlePlatformLayout.currencyListBottom!).toBeLessThanOrEqual(singlePlatformLayout.cardBottom!);
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
@@ -313,13 +339,18 @@ async function configureWorkbench(page: Page, screenshotDirectory: string): Prom
   await addVisualVehicle(page, screenshotDirectory);
   await page.getByLabel('车型核载人数').fill('45');
   await expect(page.getByText('43 最大可售')).toBeVisible();
+  await page.getByRole('button', { name: '仅司机' }).click();
+  await expect(page.getByLabel('最大可售人数')).toHaveValue('44');
+  await expect(page.getByText('44 最大可售')).toBeVisible();
+  await page.getByRole('button', { name: '司机＋导游' }).click();
+  await expect(page.getByLabel('最大可售人数')).toHaveValue('43');
   await page.getByLabel('最大可售人数').fill('43');
   await page.getByLabel('定价基准人数').selectOption('20');
   await page.getByRole('button', { name: '旺季', exact: true }).click();
   await page.getByLabel('车辆费旺季单价').fill('6000000');
   await page.getByRole('radio', { name: '按成本加价' }).check();
   await page.getByLabel('成本加价率（%）').fill('25');
-  await page.getByRole('button', { name: '多平台' }).click();
+  await page.getByRole('button', { name: '单平台' }).click();
   await page.getByRole('button', { name: '当前季节' }).click();
   await expect(page.getByRole('heading', { name: '1～43人逐档盈亏' })).toBeVisible();
 }

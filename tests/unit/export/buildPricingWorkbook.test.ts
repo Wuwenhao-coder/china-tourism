@@ -201,16 +201,18 @@ describe('buildPricingWorkbook', () => {
     const workbook = await loadExportedWorkbook();
     const sheet = workbook.getWorksheet('核价参数')!;
 
-    expect(sheet.getSheetValues().slice(1, 7)).toEqual([
+    expect(sheet.getSheetValues().slice(1, 9)).toEqual([
       [undefined, '车型核载人数', 22],
       [undefined, '最大可售人数', 20],
       [undefined, '定价基准人数', 10],
+      [undefined, '随车人员配置', '司机＋导游'],
+      [undefined, '预留座位数', 2],
       [undefined, '季节', 'peak'],
       [undefined, '定价方式', 'markup'],
       [undefined, '成本加价率', 0.2]
     ]);
-    expect(sheet.getCell('B6').type).toBe(ExcelJS.ValueType.Number);
-    expect(sheet.getCell('B6').numFmt).toBe('0.00%');
+    expect(sheet.getCell('B8').type).toBe(ExcelJS.ValueType.Number);
+    expect(sheet.getCell('B8').numFmt).toBe('0.00%');
 
     const expectedRates = [
       ['CNY', 1],
@@ -219,15 +221,26 @@ describe('buildPricingWorkbook', () => {
       ['KRW', 0.0052],
       ['EUR', 7.85]
     ] as const;
-    expect(sheet.rowCount).toBe(11);
+    expect(sheet.rowCount).toBe(13);
     expectedRates.forEach(([code, rate], index) => {
-      const row = index + 7;
+      const row = index + 9;
       expect(sheet.getCell(row, 1).value).toBe(`1 ${code} =`);
       expect(sheet.getCell(row, 2).value).toBe(rate);
       expect(sheet.getCell(row, 2).type).toBe(ExcelJS.ValueType.Number);
       expect(sheet.getCell(row, 2).numFmt ?? 'General').toBe('General');
       expect(sheet.getCell(row, 3).value).toBe('CNY');
     });
+  });
+
+  it('exports the persisted staffing mode and reserved seats', async () => {
+    const input = structuredClone(FIXTURE_EXPORT_INPUT);
+    input.version.inputs.staffingMode = 'driverOnly';
+
+    const workbook = await loadExportedWorkbook(input);
+    const rows = workbook.getWorksheet('核价参数')!.getSheetValues().slice(1);
+
+    expect(rows).toContainEqual([undefined, '随车人员配置', '仅司机']);
+    expect(rows).toContainEqual([undefined, '预留座位数', 1]);
   });
 
   it('exports a fixed net quote parameter without recalculating persisted quote results', async () => {
@@ -239,10 +252,10 @@ describe('buildPricingWorkbook', () => {
     const parameters = workbook.getWorksheet('核价参数')!;
     const quotes = workbook.getWorksheet('多平台多币种报价')!;
 
-    expect(parameters.getCell('A6').value).toBe('固定平台前净人均价');
-    expect(parameters.getCell('B6').value).toBe(777.1234);
-    expect(parameters.getCell('B6').type).toBe(ExcelJS.ValueType.Number);
-    expect(parameters.getCell('B6').numFmt).toBe('#,##0.00;[Red]-#,##0.00');
+    expect(parameters.getCell('A8').value).toBe('固定平台前净人均价');
+    expect(parameters.getCell('B8').value).toBe(777.1234);
+    expect(parameters.getCell('B8').type).toBe(ExcelJS.ValueType.Number);
+    expect(parameters.getCell('B8').numFmt).toBe('#,##0.00;[Red]-#,##0.00');
     expect(quotes.getCell('C2').value).toBe(persistedCnyQuote);
   });
 });

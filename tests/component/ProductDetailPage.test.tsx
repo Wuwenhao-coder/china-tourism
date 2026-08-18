@@ -43,6 +43,7 @@ it('按最新版本优先显示时间线，并从持久化快照展示完整只�
   const product = await productRepository.create({ code: 'SH-DT-001', name: '上海市区精品一日游', tags: [] });
   const input: PricingInput = {
     ...draft(),
+    staffingMode: 'driverOnly',
     pricingMode: { kind: 'fixed', netUnitQuote: 680 },
     costs: [{
       id: 'coach',
@@ -77,6 +78,8 @@ it('按最新版本优先显示时间线，并从持久化快照展示完整只�
   fireEvent.click(screen.getAllByRole('button', { name: '只读查看' })[0]!);
   const readonly = screen.getByRole('region', { name: 'V2 完整方案' });
   expect(within(readonly).getByText('12 人')).toBeVisible();
+  expect(within(readonly).getByText('仅司机')).toBeVisible();
+  expect(within(readonly).getByText('预留 1 座')).toBeVisible();
   expect(within(readonly).getByText('车型：12座商务车')).toBeVisible();
   expect(within(readonly).getByRole('heading', { name: '不可变车型快照' })).toBeVisible();
   expect(within(readonly).getByText('车型 ID van-12')).toBeVisible();

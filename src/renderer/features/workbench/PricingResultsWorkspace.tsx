@@ -119,7 +119,10 @@ export function PricingResultsWorkspace({
           onModeSelect={onModeSelect}
           onModeTextChange={onModeTextChange}
         />
-        <section className="channel-quotes" aria-labelledby="channel-quotes-title">
+        <section
+          className={`channel-quotes${platformResultView === 'single' ? ' is-single-platform' : ''}`}
+          aria-labelledby="channel-quotes-title"
+        >
           <div className="section-heading">
             <h3 id="channel-quotes-title">多平台对应卖价</h3>
             <div className="segmented" aria-label="平台报价视图">

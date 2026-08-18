@@ -276,11 +276,14 @@ const safeMaxSellable = Math.min(
 
 ```ts
 const selectStaffingMode = (staffingMode: StaffingMode) => {
+  const previousSafeMax = safeMaxSellable;
   const safeMax = Math.min(
     resolveStaffingMaxSellable(draft.capacity, staffingMode),
     PLAN_PACKAGE_V1_LIMITS.maxTiersPerVersion
   );
-  const nextMax = Math.min(maxSellable, safeMax);
+  const nextMax = maxSellable === previousSafeMax
+    ? safeMax
+    : Math.min(maxSellable, safeMax);
   setMaxSellableText(String(nextMax));
   setMaxSellableError(null);
   setDraft((current) => ({

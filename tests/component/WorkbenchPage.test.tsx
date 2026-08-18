@@ -36,6 +36,37 @@ it('defaults 22 seats to 20 and accepts a lower custom sellable limit', async ()
   expect(screen.getByLabelText('定价基准人数')).toHaveValue('10');
 });
 
+it('switches staffing limits while preserving an explicitly lowered maximum', () => {
+  render(<WorkbenchPage repository={repository} />);
+  const capacity = screen.getByLabelText('车型核载人数');
+  const maximum = screen.getByLabelText('最大可售人数');
+
+  fireEvent.change(capacity, { target: { value: '14' } });
+  expect(maximum).toHaveValue('12');
+
+  fireEvent.click(screen.getByRole('button', { name: '仅司机' }));
+  expect(maximum).toHaveValue('13');
+  expect(screen.getByText('1 预留座位')).toBeVisible();
+  expect(screen.getByText('上限 13')).toBeVisible();
+
+  fireEvent.change(maximum, { target: { value: '10' } });
+  fireEvent.click(screen.getByRole('button', { name: '司机＋导游' }));
+  expect(maximum).toHaveValue('10');
+  expect(screen.getByText('2 预留座位')).toBeVisible();
+});
+
+it('clamps benchmark and maximum when switching to driver and guide', () => {
+  render(<WorkbenchPage repository={repository} />);
+  fireEvent.change(screen.getByLabelText('车型核载人数'), { target: { value: '14' } });
+  fireEvent.click(screen.getByRole('button', { name: '仅司机' }));
+  fireEvent.change(screen.getByLabelText('定价基准人数'), { target: { value: '13' } });
+
+  fireEvent.click(screen.getByRole('button', { name: '司机＋导游' }));
+
+  expect(screen.getByLabelText('最大可售人数')).toHaveValue('12');
+  expect(screen.getByLabelText('定价基准人数')).toHaveValue('12');
+});
+
 it('replaces the unique vehicle cost row when another vehicle is selected', async () => {
   render(<WorkbenchPage repository={repository} />);
   const vehicle = await screen.findByLabelText('选择车型');

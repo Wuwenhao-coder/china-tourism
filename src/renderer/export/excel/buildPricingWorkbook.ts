@@ -1,5 +1,6 @@
 import ExcelJS, { type Worksheet } from 'exceljs';
 import type { PricingVersionRecord, ProductRecord } from '../../domain/library/types';
+import { reservedSeatsFor } from '../../domain/pricing/staffing';
 import type { Season } from '../../domain/pricing/types';
 import { excelStyles } from './styles';
 
@@ -240,11 +241,14 @@ function addPricingParametersSheet(workbook: ExcelJS.Workbook, input: WorkbookEx
   const modeParameter = pricingMode.kind === 'markup'
     ? ['成本加价率', pricingMode.rate]
     : ['固定平台前净人均价', pricingMode.netUnitQuote];
+  const staffingMode = input.version.inputs.staffingMode;
   const currencies = normalizeCurrencySnapshots(input.version.inputs.currencies);
   sheet.addRows([
     ['车型核载人数', input.version.inputs.capacity],
     ['最大可售人数', input.version.results.maxSellable],
     ['定价基准人数', input.version.inputs.benchmarkPax],
+    ['随车人员配置', staffingMode === 'driverOnly' ? '仅司机' : '司机＋导游'],
+    ['预留座位数', reservedSeatsFor(staffingMode)],
     ['季节', input.version.inputs.season],
     ['定价方式', pricingMode.kind],
     modeParameter,
@@ -257,10 +261,11 @@ function addPricingParametersSheet(workbook: ExcelJS.Workbook, input: WorkbookEx
   sheet.getCell('B1').numFmt = '#,##0';
   sheet.getCell('B2').numFmt = '#,##0';
   sheet.getCell('B3').numFmt = '#,##0';
-  sheet.getCell('B6').numFmt = pricingMode.kind === 'markup'
+  sheet.getCell('B5').numFmt = '#,##0';
+  sheet.getCell('B8').numFmt = pricingMode.kind === 'markup'
     ? excelStyles.percent2
     : excelStyles.quoteCny;
-  for (let row = 7; row <= sheet.rowCount; row += 1) {
+  for (let row = 9; row <= sheet.rowCount; row += 1) {
     sheet.getCell(row, 2).numFmt = 'General';
   }
   setWidths(sheet, [24, 18, 14]);
